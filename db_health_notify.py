@@ -1,7 +1,7 @@
 """
 db_health_notify.py — DB health sentinel notifier.
 
-Writes (or updates) a single sentinel row in ips_jira_bugs so that the
+Writes (or updates) a single sentinel row in ips_jira_bugs_v2 so that the
 status of the last Bug_Dashboard_checker run is visible directly from the
 PowerBI dashboard without needing email.
 
@@ -31,7 +31,7 @@ import sys
 # ---------------------------------------------------------------------------
 SENTINEL_TITLE_PREFIX = "[DB HEALTH]"
 SENTINEL_REPORTER = "Jonathan Tsao"
-DB_TABLE = "ips_jira_bugs"
+DB_TABLE = "ips_jira_bugs_v2"
 
 
 # ---------------------------------------------------------------------------
@@ -69,7 +69,7 @@ def _find_dotenv(start_dir: str, max_up: int = 4) -> str | None:
 # Main
 # ---------------------------------------------------------------------------
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Update DB health sentinel row in ips_jira_bugs.")
+    ap = argparse.ArgumentParser(description="Update DB health sentinel row in ips_jira_bugs_v2.")
     ap.add_argument(
         "--status",
         choices=["ok", "error"],

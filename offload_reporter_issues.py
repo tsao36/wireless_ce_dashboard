@@ -3905,10 +3905,13 @@ def _save_loading_snapshot(
 
     if snapshot_written:
         try:
-            from loading_quality_monitor import run_monitor
+            from loading_quality_monitor import monitor_is_due, run_monitor
 
-            report = run_monitor(Path(snapshot_path))
-            LOG.info("Loading quality %s: %d finding(s).", report.get("status"), len(report.get("findings") or []))
+            if monitor_is_due():
+                report = run_monitor(Path(snapshot_path))
+                LOG.info("Loading quality %s: %d finding(s).", report.get("status"), len(report.get("findings") or []))
+            else:
+                LOG.info("Loading quality monitor skipped; next run is due after the configured interval.")
         except Exception as exc:
             LOG.warning("Loading quality monitor failed after snapshot save: %s", exc)
 
@@ -3984,7 +3987,7 @@ def _build_email_body(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Offload IPS cases based on reporter load.")
-    parser.add_argument("--table", default=_env_str("DB_TABLE", "ips_jira_bugs"))
+    parser.add_argument("--table", default=_env_str("DB_TABLE", "ips_jira_bugs_v2"))
     parser.add_argument("--history-file", default=_env_str("OFFLOAD_HISTORY_FILE", "offload_reassignment_history.json"))
     parser.add_argument("--threshold", type=int, default=15)
     parser.add_argument(

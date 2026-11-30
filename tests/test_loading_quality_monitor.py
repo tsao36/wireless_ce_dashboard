@@ -2,7 +2,17 @@ import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
 
-from loading_quality_monitor import _ai_candidates, _send_anomaly_emails, audit_snapshot, finding_fingerprint, inspect_title
+from loading_quality_monitor import (
+    _ai_candidates,
+    _email_report,
+    _send_anomaly_emails,
+    audit_snapshot,
+    finding_fingerprint,
+    inspect_title,
+    monitor_is_due,
+)
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 
 class LoadingQualityMonitorTests(unittest.TestCase):
@@ -161,6 +171,59 @@ class LoadingQualityMonitorTests(unittest.TestCase):
         self.assertEqual(len(candidates), 1)
         self.assertEqual(len(candidates[0]["signals"]), 2)
 
+    def test_warning_email_has_bilingual_issue_blocks(self):
+        report = {
+            "status": "warning",
+            "snapshot_generated_at": "2026-11-29T08:00:00+00:00",
+            "issue_count": 5,
+            "findings": [{
+                "owner": "Frank Lee",
+                "severity": "warning",
+                "code": "tag_only_title",
+                "ips_case_number": "1035972",
+                "jira_id": "WIFI-123456",
+                "title": "[Lenovo][BE211]",
+                "source_url": "https://intel.lightning.force.com/lightning/r/Case/example/view",
+                "category": "Audio",
+                "issue_weight": 2.28,
+                "message": "The title lacks a symptom and the loading weight may be unsupported.",
+            }],
+            "ai_review": [{
+                "ips_case_number": "1035972",
+                "recommendation": "investigate",
+                "confidence": 0.9,
+                "reason": "The title cannot validate the Audio category.",
+            }],
+        }
+        settings = {"SMTP_FROM": "monitor@example.com"}
+        with (
+            patch("loading_quality_monitor.load_smtp_settings", return_value=settings),
+            patch("loading_quality_monitor.require_sending_settings"),
+            patch("loading_quality_monitor.send_messages") as send_messages,
+        ):
+            _email_report(report, ["engineer@example.com"])
+
+        body = send_messages.call_args.args[0][0].get_body(("plain",)).get_content()
+        self.assertIn("Issue IPS 1035972 / Jira WIFI-123456", body)
+        self.assertIn("Identifiers / 識別碼: IPS 1035972; Jira WIFI-123456", body)
+        self.assertIn("Why flagged / 通知原因", body)
+        self.assertIn("Impact / 可能影響", body)
+        self.assertIn("Action / 建議處理", body)
+        self.assertEqual(body.count("Action / 建議處理"), 1)
+        self.assertNotIn("  EN:", body)
+        self.assertNotIn("  中文:", body)
+        self.assertIn("Category / 分類: Audio | Weight / 權重: 2.28", body)
+        self.assertIn("Open source issue / 開啟來源問題: https://intel.lightning.force.com", body)
+        self.assertIn("Open bug dashboard / 開啟問題儀表板: https://wireless-ce-dashboard.intel.com/", body)
+        self.assertIn("AI review / AI 判讀", body)
+        self.assertIn("AI checks / AI 檢查條件", body)
+        self.assertIn("title detail / 標題資訊", body)
+        self.assertIn("category-weight consistency / 分類與權重一致性", body)
+        self.assertIn("age and active status / 問題年齡與狀態", body)
+        html_body = send_messages.call_args.args[0][0].get_body(("html",)).get_content()
+        self.assertIn('href="https://intel.lightning.force.com/lightning/r/Case/example/view"', html_body)
+        self.assertIn('href="https://wireless-ce-dashboard.intel.com/"', html_body)
+
     def test_anomaly_email_routes_to_engineer_and_jonathan(self):
         report = {
             "status": "warning",
@@ -172,6 +235,14 @@ class LoadingQualityMonitorTests(unittest.TestCase):
         recipients = email_report.call_args.args[1]
         self.assertIn("frank.lee@intel.com", recipients)
         self.assertIn("jonathan.tsao@intel.com", recipients)
+
+    def test_monitor_runs_every_two_days(self):
+        with TemporaryDirectory() as directory:
+            report_path = Path(directory) / "report.json"
+            report_path.write_text('{"checked_at": "2026-11-27T12:00:00+00:00"}', encoding="utf-8")
+            now = datetime(2026, 11, 29, 12, tzinfo=timezone.utc)
+            self.assertTrue(monitor_is_due(report_path, now=now, interval_days=2))
+            self.assertFalse(monitor_is_due(report_path, now=now, interval_days=3))
 
     def test_fingerprint_ignores_snapshot_timestamp(self):
         finding = {"severity": "warning", "code": "tag_only_title", "ips_case_number": "1"}

@@ -11,7 +11,7 @@ This document explains the active rule set implemented by the Wireless CE team d
 ## 2) Scope and Inputs
 
 - Main script: offload_reporter_issues.py
-- Data source table: --table (default from DB_TABLE, fallback ips_jira_bugs)
+- Data source table: --table (default from DB_TABLE, fallback ips_jira_bugs_v2)
 - History file: --history-file (default offload_reassignment_history.json)
 - Receiver cap: --receiver-max-issues (default from OFFLOAD_RECEIVER_MAX_ISSUES, fallback 9)
 

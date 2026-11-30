@@ -13,8 +13,9 @@ import sys
 import urllib.error
 import urllib.request
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
+from html import escape
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,8 @@ LOG = logging.getLogger("loading_quality_monitor")
 DEFAULT_SNAPSHOT_PATH = ROOT / "team_loading_latest.json"
 DEFAULT_REPORT_PATH = ROOT / "cache" / "loading_quality_latest.json"
 DEFAULT_STATE_PATH = ROOT / "cache" / "loading_quality_notification_state.json"
+DEFAULT_MONITOR_INTERVAL_DAYS = int(os.environ.get("LOADING_QUALITY_INTERVAL_DAYS", "2"))
+DEFAULT_BUG_DASHBOARD_URL = "https://wireless-ce-dashboard.intel.com/"
 TAG_PATTERN = re.compile(r"\[[^\]]*\]")
 ISSUE_KEY_PATTERN = re.compile(r"^[A-Z][A-Z0-9]+-\d+$", re.IGNORECASE)
 PLACEHOLDER_TITLES = {"", "-", "na", "n/a", "none", "null", "unknown", "(no title)"}
@@ -37,6 +40,14 @@ SUSPICIOUS_TITLE_PATTERN = re.compile(
     re.IGNORECASE,
 )
 DEFAULT_OLD_ISSUE_DAYS = int(os.environ.get("LOADING_QUALITY_OLD_ISSUE_DAYS", "30"))
+AI_REVIEW_CRITERIA = (
+    "title detail / 標題資訊",
+    "category-weight consistency / 分類與權重一致性",
+    "age and active status / 問題年齡與狀態",
+    "duplicate titles or assignments / 重複標題或指派",
+    "source type and identifiers / 來源類型與識別碼",
+    "owner and assignment / 負責人與指派",
+)
 
 
 def _text(value: Any) -> str:
@@ -54,6 +65,7 @@ def _issue_finding(row: dict[str, Any], owner: str, code: str, message: str, sev
         "jira_id": _text(row.get("jira_id")),
         "hsd_id": _text(row.get("hsd_id")),
         "title": _text(row.get("ips_title")),
+        "source_url": _text(row.get("ips_url") or row.get("jira_url") or row.get("hsd_url")),
         "category": _text(row.get("category")),
         "created": _text(row.get("created")),
         "issue_weight": row.get("issue_weight"),
@@ -463,6 +475,25 @@ def write_report(report: dict[str, Any], path: Path = DEFAULT_REPORT_PATH) -> No
     temporary.replace(path)
 
 
+def monitor_is_due(
+    report_path: Path = DEFAULT_REPORT_PATH,
+    *,
+    now: datetime | None = None,
+    interval_days: int = DEFAULT_MONITOR_INTERVAL_DAYS,
+) -> bool:
+    now = now or datetime.now(timezone.utc)
+    if not report_path.is_file():
+        return True
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        checked_at = datetime.fromisoformat(_text(report.get("checked_at")))
+        if checked_at.tzinfo is None:
+            checked_at = checked_at.astimezone()
+        return now.astimezone(timezone.utc) - checked_at.astimezone(timezone.utc) >= timedelta(days=interval_days)
+    except (OSError, TypeError, ValueError, json.JSONDecodeError):
+        return True
+
+
 def _load_reporter_email_map(path: Path = ROOT / "recipients.json") -> dict[str, str]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     return {
@@ -507,37 +538,194 @@ def _matching_finding(report: dict[str, Any], review: dict[str, Any]) -> dict[st
     )
 
 
+def _finding_chinese_details(finding: dict[str, Any]) -> tuple[str, str, str]:
+    code = _text(finding.get("code"))
+    category = _text(finding.get("category")) or "未分類"
+    try:
+        weight = f"{float(finding.get('issue_weight')):.2f}"
+    except (TypeError, ValueError):
+        weight = "缺少或無效"
+    title = _text(finding.get("title")) or "缺少"
+    translations = {
+        "missing_title": (
+            f'標題「{title}」為空白或占位文字，無法辨識實際回報問題。',
+            f"目前分類 {category} 與 loading 權重 {weight} 可能缺乏依據。",
+        ),
+        "identifier_only_title": (
+            f'標題「{title}」只有識別碼，未說明症狀、發生條件或失效行為。',
+            f"目前分類 {category} 與 loading 權重 {weight} 無法從標題驗證，可能不正確。",
+        ),
+        "tag_only_title": (
+            f'標題「{title}」只有產品或平台標籤，未說明症狀、發生條件或失效行為。',
+            f"目前分類 {category} 與 loading 權重 {weight} 無法從標題驗證，可能不正確。",
+        ),
+        "too_little_title_detail": (
+            f'標題「{title}」資訊過少，無法確認症狀、發生條件或失效行為。',
+            f"目前分類 {category} 與 loading 權重 {weight} 可能缺乏足夠依據。",
+        ),
+        "old_active_issue": (
+            "此問題已超過預設的有效期限，但仍顯示為 active loading 項目。",
+            "若問題已結案、停滯或不再需要支援，loading 數量與權重可能失真。",
+        ),
+        "suspicious_non_customer_title": (
+            "標題包含測試、範例或忽略此問題等文字，可能不是客戶問題。",
+            "若此項目不是實際客戶支援工作，可能被錯誤計入個人 loading。",
+        ),
+    }
+    problem, impact = translations.get(code, (
+        "資料品質檢查發現此 loading 項目需要確認。",
+        "若未處理，可能影響問題分類、計數或權重的正確性。",
+    ))
+    return problem, impact, "請開啟來源問題，確認實際問題與目前狀態，再核對分類及權重。"
+
+
+def _email_issue_key(item: dict[str, Any]) -> tuple[str, str]:
+    for kind in ("ips_case_number", "jira_id", "hsd_id"):
+        value = _text(item.get(kind))
+        if value:
+            return kind, value
+    return "issue", _text(item.get("title")) or "snapshot"
+
+
+def _email_identifiers(item: dict[str, Any]) -> list[str]:
+    identifiers = []
+    for key, label in (
+        ("ips_case_number", "IPS"),
+        ("jira_id", "Jira"),
+        ("hsd_id", "HSD"),
+    ):
+        value = _text(item.get(key))
+        if value:
+            identifiers.append(f"{label} {value}")
+    return identifiers or [f"Issue {_text(item.get('title')) or 'snapshot'}"]
+
+
+def _email_html(lines: list[str]) -> str:
+    def linkify(value: str) -> str:
+        rendered = []
+        position = 0
+        for match in re.finditer(r"https://[^\s]+", value):
+            rendered.append(escape(value[position:match.start()]))
+            url = match.group(0)
+            rendered.append(f'<a href="{escape(url, quote=True)}" style="color:#075985;">{escape(url)}</a>')
+            position = match.end()
+        rendered.append(escape(value[position:]))
+        return "".join(rendered)
+
+    chunks = []
+    for line in lines:
+        if not line or set(line) == {"="} or set(line) == {"-"}:
+            continue
+        content = linkify(line)
+        if line.startswith("Wireless CE Loading Quality"):
+            chunks.append(f'<h2 style="margin:0 0 12px;color:#172b4d;">{content}</h2>')
+        elif line.startswith("Issue "):
+            chunks.append(
+                '<h3 style="margin:20px 0 8px;padding:8px 10px;background:#f2f5f7;'
+                f'border-left:4px solid #c2410c;color:#172b4d;">{content}</h3>'
+            )
+        elif line.endswith(":") and " / " in line:
+            chunks.append(f'<p style="margin:12px 0 4px;font-weight:bold;color:#334e68;">{content}</p>')
+        elif line.startswith("- "):
+            chunks.append(f'<p style="margin:2px 0 2px 12px;">&bull;&nbsp;{content[2:]}</p>')
+        else:
+            chunks.append(f'<p style="margin:3px 0;">{content}</p>')
+    return (
+        '<div style="font-family:Arial,sans-serif;color:#253342;line-height:1.45;max-width:760px;">'
+        + "".join(chunks)
+        + "</div>"
+    )
+
+
 def _email_report(report: dict[str, Any], recipients: list[str], *, supervisor: str = "") -> None:
     settings = load_smtp_settings()
     require_sending_settings(settings)
+    owner = _text((report.get("findings") or [{}])[0].get("owner")) or "Unassigned"
+    findings = list(report.get("findings", []))
+    reviews = list(report.get("ai_review", []))
+    grouped: dict[tuple[str, str], dict[str, Any]] = {}
+    for finding in findings:
+        grouped.setdefault(_email_issue_key(finding), {"findings": [], "reviews": []})["findings"].append(finding)
+    for review in reviews:
+        grouped.setdefault(_email_issue_key(review), {"findings": [], "reviews": []})["reviews"].append(review)
+
+    snapshot = _text(report.get("snapshot_generated_at")) or "(unknown)"
     lines = [
-        f"Loading quality monitor: {report['status'].upper()}",
-        f"Snapshot: {report.get('snapshot_generated_at') or '(unknown)'}",
-        f"Issues checked: {report.get('issue_count', 0)}",
+        "Wireless CE Loading Quality Review / Loading 品質檢查",
+        f"Owner / 負責人: {owner} | Status / 狀態: {report['status'].upper()}",
+        f"Snapshot / 資料時間: {snapshot} | Items to review / 待確認: {len(grouped)}",
+        "Please verify the items below before relying on the loading data. / 請先確認下列項目，再使用 loading 資料。",
         "",
     ]
-    for finding in report.get("findings", []):
-        identity = finding.get("ips_case_number") or finding.get("jira_id") or finding.get("hsd_id") or "snapshot"
-        lines.append(f"- [{finding.get('severity')}] {identity}: {finding.get('message')}")
-    for review in report.get("ai_review", []):
-        identity = review.get("ips_case_number") or review.get("jira_id") or "snapshot"
-        recommendation = str(review.get("recommendation") or "investigate").upper()
-        confidence = review.get("confidence")
-        confidence_text = f" ({float(confidence):.0%})" if isinstance(confidence, (int, float)) else ""
-        reason = _text(review.get("reason")) or "The deterministic signals require review."
-        matching_finding = _matching_finding(report, review)
-        if matching_finding:
-            reason = f"{reason} Evidence for this issue: {matching_finding.get('message')}"
-        lines.append(f"- [AI {recommendation}{confidence_text}] {identity}: {reason}")
+    dashboard_url = _text(os.environ.get("LOADING_QUALITY_DASHBOARD_URL")) or DEFAULT_BUG_DASHBOARD_URL
+    for (_kind, _identity), issue in grouped.items():
+        issue_findings = issue["findings"]
+        primary = issue_findings[0] if issue_findings else {}
+        severity = _text(primary.get("severity") or "warning").upper()
+        identifiers = _email_identifiers(primary)
+        lines.extend([
+            f"Issue {' / '.join(identifiers)} [{severity}]",
+            f"Identifiers / 識別碼: {'; '.join(identifiers)}",
+        ])
+        if primary.get("title"):
+            lines.append(f"Title / 標題: {primary.get('title')}")
+        category = _text(primary.get("category")) or "unclassified / 未分類"
+        weight = primary.get("issue_weight", "missing / 缺少")
+        lines.extend([
+            f"Category / 分類: {category} | Weight / 權重: {weight}",
+            "",
+            "Why flagged / 通知原因:",
+        ])
+        seen_messages: set[str] = set()
+        for finding in issue_findings:
+            message_text = _text(finding.get("message")) or "This loading item requires review."
+            if message_text not in seen_messages:
+                lines.append(f"- {message_text}")
+                seen_messages.add(message_text)
+            chinese_problem, _chinese_impact, _chinese_action = _finding_chinese_details(finding)
+            lines.append(f"- {chinese_problem}")
+        chinese_problem, chinese_impact, chinese_action = _finding_chinese_details(primary)
+        del chinese_problem
+        lines.extend([
+            "Impact / 可能影響:",
+            f"- Category, count, or weight may be inaccurate. / {chinese_impact}",
+            "Action / 建議處理:",
+            f"- Open the issue, confirm the actual problem and status, then verify category and weight. / {chinese_action}",
+        ])
+        for review in issue["reviews"]:
+            recommendation = _text(review.get("recommendation")) or "investigate"
+            confidence = review.get("confidence")
+            confidence_text = f" ({float(confidence):.0%})" if isinstance(confidence, (int, float)) else ""
+            reason = _text(review.get("reason")) or "The deterministic signals require review."
+            lines.extend([
+                "AI review / AI 判讀:",
+                f"- {recommendation.upper()}{confidence_text}: {reason} / AI 僅供參考，請人工確認。",
+            ])
+        source_url = _text(primary.get("source_url"))
+        lines.append("Links / 相關連結:")
+        if re.match(r"^https://[^/]+", source_url, re.IGNORECASE):
+            lines.append(f"- Open source issue / 開啟來源問題: {source_url}")
+        lines.extend([
+            f"- Open bug dashboard / 開啟問題儀表板: {dashboard_url}",
+            "",
+        ])
+
+    lines.extend([
+        "AI checks / AI 檢查條件:",
+        f"- {'; '.join(AI_REVIEW_CRITERIA)}",
+        "- AI recommendations require human verification. / AI 建議仍需人工確認。",
+        "",
+    ])
+
     message = EmailMessage()
-    owner = _text((report.get("findings") or [{}])[0].get("owner"))
-    message["Subject"] = f"Wireless CE loading quality: {owner or report['status'].upper()}"
+    message["Subject"] = f"[Action Required] Wireless CE loading quality / 需要確認: {owner}"
     message["From"] = settings["SMTP_FROM"]
     unique_recipients = list(dict.fromkeys(address.strip() for address in recipients if "@" in address.strip()))
     message["To"] = ", ".join(unique_recipients)
     if supervisor and supervisor.casefold() not in {address.casefold() for address in unique_recipients}:
         message["Cc"] = supervisor
     message.set_content("\n".join(lines))
+    message.add_alternative(_email_html(lines), subtype="html")
     send_messages([message], settings)
 
 

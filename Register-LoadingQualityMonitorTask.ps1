@@ -1,16 +1,14 @@
 #Requires -RunAsAdministrator
 param(
-    [ValidateRange(5, 1440)]
-    [int]$IntervalMinutes = 30
+    [ValidateRange(1, 365)]
+    [int]$IntervalDays = 2
 )
 
 $ErrorActionPreference = "Stop"
 $TaskName = "Wireless CE Loading Quality Monitor"
 $ScriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Action = New-ScheduledTaskAction -Execute (Join-Path $ScriptRoot "run_loading_quality_monitor.bat") -WorkingDirectory $ScriptRoot
-$Trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).Date.AddHours(8) `
-    -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes) `
-    -RepetitionDuration (New-TimeSpan -Days 3650)
+$Trigger = New-ScheduledTaskTrigger -Daily -DaysInterval $IntervalDays -At (Get-Date).Date.AddHours(8)
 $Principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType InteractiveToken
 $Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
     -StartWhenAvailable -MultipleInstances IgnoreNew `
@@ -18,5 +16,5 @@ $Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
 
 Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger `
     -Principal $Principal -Settings $Settings -Force | Out-Null
-Write-Host "Registered '$TaskName' every $IntervalMinutes minute(s)."
+Write-Host "Registered '$TaskName' every $IntervalDays day(s) at 8:00 AM."
 Write-Host "Logs: $(Join-Path $ScriptRoot 'logs\loading_quality_monitor_*.log')"

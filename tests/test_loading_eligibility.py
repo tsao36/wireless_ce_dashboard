@@ -11,6 +11,12 @@ import offload_reporter_issues as offload
 
 
 class LoadingTitleTests(unittest.TestCase):
+    def test_snapshot_defaults_to_current_issue_table(self):
+        with unittest.mock.patch.dict(os.environ, {"DB_TABLE": ""}), unittest.mock.patch(
+            "sys.argv", ["offload_reporter_issues.py"]
+        ):
+            self.assertEqual(offload.parse_args().table, "ips_jira_bugs_v2")
+
     def test_linked_jira_summary_precedes_ips_title(self):
         self.assertEqual(
             offload._title_expr({"ips_title", "jira_summary"}),
