@@ -67,6 +67,35 @@ class CaseReaderShadowAdapterTests(unittest.TestCase):
         self.assertIn("[System] comments are system-generated/internal, not", prompt)
         self.assertIn("[System]: Internal status update", prompt)
 
+    def test_customer_is_pending_only_after_latest_intel_request(self):
+        reply = json.dumps({
+            "issue_domain": "Connectivity",
+            "action_owner": "customer",
+            "next_action": "Customer to provide WRT logs",
+        })
+        checklist = Path(loading_dashboard.ROOT) / "handsfree_case_reader_handoff" / "debug_checklist.json"
+        reader = CaseDomainReader(checklist, lambda _prompt, _system: reply)
+
+        result = reader.classify(comments=[
+            ("2026-10-01T09:00:00", "Agent", "Please upload the WRT logs."),
+        ])
+        self.assertEqual(result["action_owner"], "customer")
+
+        result = reader.classify(comments=[
+            ("2026-10-01T09:00:00", "Agent", "Please upload the WRT logs."),
+            ("2026-10-01T10:00:00", "Partner", "Logs are attached for the failure."),
+        ])
+        self.assertEqual(result["action_owner"], "intel")
+
+    def test_customer_owner_requires_an_actual_intel_request(self):
+        reply = json.dumps({"issue_domain": "Connectivity", "action_owner": "customer"})
+        checklist = Path(loading_dashboard.ROOT) / "handsfree_case_reader_handoff" / "debug_checklist.json"
+        reader = CaseDomainReader(checklist, lambda _prompt, _system: reply)
+        result = reader.classify(comments=[
+            ("2026-10-01T09:00:00", "Agent", "Investigating with the driver team."),
+        ])
+        self.assertEqual(result["action_owner"], "intel")
+
     def test_llm_transport_uses_configured_http_opener_without_openai_sdk(self):
         class FakeResponse:
             def __enter__(self):

@@ -502,3 +502,5 @@ def test_yearly_weight_rows_include_all_unpromoted_issues_in_selected_year():
 
     assert len(weight_rows) == yearly_count == 5
     assert {row["source_type"] for row in weight_rows} == {"ips", "jira", "hsd"}
+    assert {row.get("ips_case_number") for row in weight_rows if row["source_type"] != "hsd"} == {"101", "102", ""}
+    assert {row.get("jira_id") for row in weight_rows if row["source_type"] == "jira"} == {"WIFI-1", "WIFI-2", "WIFI-3"}

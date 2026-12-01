@@ -2631,6 +2631,7 @@ def _build_weighted_summary(
     weight_map_path: str,
     count_profile: str = "offload",
     model_config: Optional[Tuple[Dict[str, Any], Tuple[Dict[str, Any], Dict[str, Any], float]]] = None,
+    category_overrides: Optional[Dict[str, str]] = None,
 ) -> Tuple[Dict[str, Dict[str, float]], List[Dict[str, Any]], Dict[str, List[Dict[str, Any]]]]:
     try:
         from issue_category_model import (
@@ -2680,6 +2681,7 @@ def _build_weighted_summary(
         category_weights=category_weights,
         category_technology_weights=category_technology_weights,
         default_weight=default_weight,
+        category_overrides=category_overrides,
     )
 
     weighted_uips_by_reporter: Dict[str, float] = {}
@@ -2751,6 +2753,7 @@ def _build_weighted_summary(
             "category": category,
             "issue_weight": 1.0 if source_type == "hsd" else float(row.get("issue_weight") or 0.0),
             "ips_case_number": str(row.get("ips_case_number") or "").strip(),
+            "technology": str(row.get("technology") or "").strip(),
             "ips_url": str(row.get("ips_url") or "").strip(),
             "ips_title": str(row.get("title") or "").strip(),
             "hsd_id": str(row.get("hsd_id") or "").strip(),

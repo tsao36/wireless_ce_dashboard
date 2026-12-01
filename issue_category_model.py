@@ -935,6 +935,32 @@ def predict_issue_category_hybrid(
             "llm2_category": llm2["primary_category"] or None,
         }
 
+    case_reader_category = _normalize_predicted_category(
+        _clean_text(row.get("case_reader_category"))
+    )
+    if case_reader_category:
+        reader_support = [
+            item["confidence"]
+            for item in (llm1, llm2)
+            if item["primary_category"] == case_reader_category
+        ]
+        secondary_candidates = [
+            item["secondary_category"] for item in (llm1, llm2)
+            if item["secondary_category"] and item["secondary_category"] != case_reader_category
+        ]
+        return {
+            "primary_category": case_reader_category,
+            "provisional_category": case_reader_category,
+            "secondary_category": secondary_candidates[0] if secondary_candidates else None,
+            "confidence": max(reader_support, default=0.0),
+            "routing_tier": "Tier2_CaseReader",
+            "needs_human_review": True,
+            "ml_category": _clean_text(row.get("ml_pred") or row.get("ml_category")) or None,
+            "ml_confidence": row.get("ml_confidence"),
+            "llm1_category": llm1["primary_category"] or None,
+            "llm2_category": llm2["primary_category"] or None,
+        }
+
     bundle = model_bundle or row.get("model_bundle")
     context = row.get("structured_context") or row.get("description") or ""
     if not isinstance(context, dict):
@@ -1136,6 +1162,13 @@ def classify_issue_title_llm(
     return _normalize_predicted_category(result["primary_category"]), float(result["confidence"])
 
 
+def category_override_key(row: Dict[str, Any]) -> str:
+    case_number = str(row.get("ips_case_number") or "").strip().lstrip("0")
+    if case_number:
+        return case_number
+    return str(row.get("jira_id") or "").strip().upper()
+
+
 def calculate_weight_for_category(
     category: str,
     category_weights: Dict[str, float],
@@ -1233,6 +1266,7 @@ def classify_and_weight_rows(
     category_weights: Dict[str, float],
     category_technology_weights: Dict[str, float],
     default_weight: float,
+    category_overrides: Dict[str, str] | None = None,
 ) -> List[Dict[str, Any]]:
     source_rows = list(rows)
     batch_predictions = None
@@ -1262,6 +1296,11 @@ def classify_and_weight_rows(
 
         if row.get("is_field_issue") and _norm_technology(tech) in {"wifi", "bt"}:
             category = "Field Issue"
+
+        override = (category_overrides or {}).get(category_override_key(row))
+        if override:
+            category = override
+            confidence = 1.0
 
         weight = calculate_weight_for_category(
             category,

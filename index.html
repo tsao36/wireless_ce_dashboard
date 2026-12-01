@@ -77,9 +77,9 @@
     .issue-detail-heading { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:10px; }
     .issue-detail-heading h3 { margin:0; font-size:15px; }
     .issue-detail-heading span,.issue-empty { color:var(--muted); font-size:12px; }
-    .issue-table-wrap { max-height:min(58vh,560px); overflow-y:auto; overflow-x:hidden; border:1px solid #d8dce4; }
+    .issue-table-wrap { width:100%; overflow:visible; border:1px solid #d8dce4; }
     .issue-table { width:100%; min-width:0; table-layout:fixed; border-collapse:collapse; font:13px "Segoe UI",Tahoma,sans-serif; }
-    .issue-table th { position:sticky; top:0; z-index:1; padding:9px 8px; color:#FAF9F3; background:var(--deep); text-align:left; white-space:normal; }
+    .issue-table th { padding:9px 8px; color:#FAF9F3; background:var(--deep); text-align:left; white-space:normal; }
     .issue-table td { padding:8px 10px; border-bottom:1px solid #d8dce4; text-align:left; vertical-align:top; }
     .issue-table tbody tr:nth-child(even) td { background:#F0F3F5; }
     .issue-table td.issue-title { min-width:0; overflow-wrap:anywhere; }
@@ -88,6 +88,11 @@
     .issue-identifiers { display:block; margin-top:4px; color:var(--muted); font-size:11px; overflow-wrap:anywhere; }
     .issue-identifiers a { color:var(--accent); font-weight:700; text-decoration:underline; text-underline-offset:2px; }
     .issue-weight { display:block; margin-top:4px; color:var(--muted); font-size:11px; }
+    .issue-correction { display:flex; flex-wrap:nowrap; align-items:center; gap:5px; margin-top:5px; }
+    .issue-correction select { flex:1 1 120px; min-width:0; width:120px; max-width:120px; min-height:28px; padding:3px 5px; border:1px solid var(--line); border-radius:4px; color:var(--ink); background:#fff; font:11px "Segoe UI",Tahoma,sans-serif; }
+    .issue-correction button { flex:0 0 auto; min-height:28px; padding:3px 7px; border:1px solid var(--accent); border-radius:4px; color:var(--ink); background:transparent; font:700 11px "Segoe UI",Tahoma,sans-serif; white-space:nowrap; cursor:pointer; }
+    .issue-correction button:hover,.issue-correction button:focus-visible { background:rgba(188,112,74,.14); outline:2px solid rgba(188,112,74,.25); }
+    .issue-correction button:disabled,.issue-correction select:disabled { cursor:not-allowed; opacity:.55; }
     .detail-meta { display:flex; flex-wrap:wrap; gap:8px 20px; margin-bottom:14px; color:var(--muted); font-size:12px; }
     .detail-meta strong { color:var(--ink); }
     .detail-title { margin:0 0 8px; font-size:13px; }
@@ -264,6 +269,8 @@
       .member-issues-row > td { display:block; width:100%; min-width:0; }
       .issue-detail-content { min-width:0; max-width:100%; padding:14px 16px; }
       .issue-table-wrap { width:100%; min-width:0; max-width:100%; }
+      .issue-correction { flex-wrap:wrap; }
+      .issue-correction select { flex:1 1 120px; width:100%; max-width:none; }
       .view-switch { overflow-x:auto; }
       .view-tab { flex:0 0 auto; }
       .activity-toolbar { display:grid; grid-template-columns:1fr 1fr; }
@@ -525,7 +532,12 @@
             return `<a href="${esc(`${jiraBaseUrl}/browse/${encodeURIComponent(jiraKey)}`)}" target="_blank" rel="noopener noreferrer">${esc(identifier)}</a>`;
           }).join(' · ');
           const weight = issue.issue_weight == null ? 'Weight not saved' : `Weight ${weightNumber(issue.issue_weight)}`;
-          return `<tr><td>${esc(({ valid_ips: 'IPS', hsd: 'HSD', jira: 'Jira' })[issue.source_type] || 'Issue')}</td><td class="issue-title">${esc(issue.ips_title || '-')}<span class="issue-identifiers">${identifiers || 'No issue ID'}</span></td><td class="issue-category">${esc(category)}<span class="issue-weight">${weight}</span></td><td class="issue-date">${esc(issue.created || '-')}</td></tr>`;
+          const availableCategories = [...new Set([...currentSnapshot.categories, category].filter(Boolean))].sort((left, right) => left.localeCompare(right));
+          const correctionKey = issue.ips_case_number || issue.jira_id;
+          const correction = correctionKey && issue.source_type !== 'hsd'
+            ? `<div class="issue-correction"><select data-category-key="${esc(correctionKey)}" aria-label="Correct category for ${esc(issue.ips_case_number ? `IPS ${issue.ips_case_number}` : issue.jira_id)}"><option value="">Choose correct category...</option>${availableCategories.map(name => `<option value="${esc(name)}"${name === category ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select><button type="button" data-action="update-category" data-case="${esc(issue.ips_case_number || '')}" data-jira="${esc(issue.jira_id || '')}" data-engineer="${esc(row.name)}" aria-label="Update category for ${esc(issue.ips_case_number ? `IPS ${issue.ips_case_number}` : issue.jira_id)}">Update</button></div>`
+            : '';
+          return `<tr><td>${esc(({ valid_ips: 'IPS', hsd: 'HSD', jira: 'Jira' })[issue.source_type] || 'Issue')}</td><td class="issue-title">${esc(issue.ips_title || '-')}<span class="issue-identifiers">${identifiers || 'No issue ID'}</span></td><td class="issue-category">${esc(category)}<span class="issue-weight">${weight}</span>${correction}</td><td class="issue-date">${esc(issue.created || '-')}</td></tr>`;
         }).join('');
         const issueMarkup = issueDetails === null
           ? '<p class="issue-empty">Issue-level details were not saved in this snapshot. Select a newer snapshot generated with issue details enabled.</p>'
@@ -964,6 +976,36 @@
             if ((view === 'yearly' || turnaround) && !yearlyLoaded) loadYearlyIssues(document.querySelector('#yearly-year').value || savedViewState.yearlyYear || '');
             if (turnaround && yearlyLoaded) renderTurnaround();
           }
+    async function updateIssueCategory(button) {
+      const cell = button.closest('.issue-category');
+      const issueKey = button.dataset.case || button.dataset.jira;
+      const select = cell?.querySelector(`select[data-category-key="${CSS.escape(issueKey)}"]`);
+      if (!select?.value) { showToast('Choose the correct category first.'); return; }
+      button.disabled = true;
+      select.disabled = true;
+      button.textContent = 'Updating...';
+      try {
+        const response = await fetch(`${API_BASE}/api/category-review`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ips_case_number: button.dataset.case,
+            jira_id: button.dataset.jira,
+            human_category: select.value,
+            reviewer: button.dataset.engineer,
+          }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.message || `HTTP ${response.status}`);
+        await loadSnapshot();
+        const impact = result.weighting || {};
+        showToast(`Category saved. ${impact.engineer || button.dataset.engineer} loading: ${Number(impact.engineer_weighted_loading || 0).toFixed(2)}; team total: ${Number(impact.overall_weighted_loading || 0).toFixed(2)}.`);
+      } catch (error) {
+        showToast(`Could not update category: ${error.message}`);
+        button.disabled = false;
+        select.disabled = false;
+        button.textContent = 'Update category';
+      }
+    }
     async function loadSnapshot() {
       const status = document.querySelector('#status'); const empty = document.querySelector('#empty'); status.textContent = 'Loading...';
       try {
@@ -1179,6 +1221,8 @@
     document.querySelector('#show-weights').addEventListener('click', showWeights);
     document.querySelector('#close-weights').addEventListener('click', () => document.querySelector('#weights-modal').close());
     document.querySelector('#table-body').addEventListener('click', event => {
+      const categoryButton = event.target.closest('button[data-action="update-category"]');
+      if (categoryButton) { updateIssueCategory(categoryButton); return; }
       const issueButton = event.target.closest('.member-name-button');
       if (issueButton) {
         const engineerName = String(issueButton.textContent || '').trim().toLowerCase();

@@ -52,10 +52,16 @@ DOMAIN_ALIASES = {
     "hang": "System Hang",
 }
 
-# Classification-only prompt. (The full handsfree reader also extracts the
-# issue time, the best log attachment, missing info and the next action;
-# those tasks were removed here. Keep the reading rules — they are what make
-# the pick follow the LATEST state of the thread.)
+INTEL_AUTHOR_PREFIXES = ("agent", "fae")
+CUSTOMER_AUTHOR_PREFIXES = ("partner", "customer")
+AI_NOTE_MARKER = "[AI-Avatar"
+INTEL_ASK_RE = re.compile(
+    r"(?i)\?|\b(?:please|kindly|could you|can you|would you|we(?:'d| would)? need|"
+    r"need(?:ed)?|request(?:ing|ed)?|let us know|a?waiting for)\b"
+)
+
+# Classification prompt plus the latest-thread next-action owner. Keep the
+# reading rules aligned with handsfree: later comments supersede earlier ones.
 PROMPT = """\
 You are an Intel Wi-Fi support engineer reviewing an IPS case. Read the ISSUE
 DESCRIPTION first, then the COMMENTS strictly in time order — later comments
@@ -75,13 +81,23 @@ Your tasks:
     When the chosen domain has sub-categories, also pick the ONE
     "issue_subcategory" that fits best (empty string for other domains):
 {subcats_block}
+ 3. From the LATEST state of the thread, state the next action and its owner.
+    "action_owner" is "intel" when Intel must act next, or "customer" ONLY
+    after an Intel comment has asked the customer for logs, information, repro,
+    or a test and no later customer reply answers it. Use "unknown" only when
+    the thread is inconclusive. Missing information does not make the customer
+    the owner until Intel has actually asked for it. Automated [AI-Avatar notes
+    are Intel status, not customer requests.
+    "next_action" is one concise sentence naming the concrete next step.
 
 Output ONLY a valid JSON object (no markdown, no code fences):
 {{
   "clean_description": "<one-paragraph current issue statement>",
   "reasoning": "<1-3 sentences: which wording in the case decided the domain>",
   "issue_domain": "<one domain name from the list, verbatim>",
-  "issue_subcategory": "<sub-category name, or ''>"
+  "issue_subcategory": "<sub-category name, or ''>",
+  "action_owner": "<intel | customer | unknown>",
+  "next_action": "<one sentence>"
 }}
 
 === SUBJECT ===
@@ -194,6 +210,49 @@ def normalize_comments(comments: Any) -> list[dict]:
             rows.append({"ts": str(ts or ""), "author": str(author or ""), "text": text})
     dated = sorted([r for r in rows if r["ts"]], key=lambda r: r["ts"])
     return dated + [r for r in rows if not r["ts"]]
+
+
+def normalize_action_owner(raw: Any) -> str:
+    """Normalize a model owner label to intel, customer, or unknown."""
+    value = str(raw or "").strip().lower()
+    if any(token in value for token in ("intel", "agent", "case owner", "fae", "engineer")):
+        return "intel"
+    if any(token in value for token in CUSTOMER_AUTHOR_PREFIXES + ("oem", "odm")):
+        return "customer"
+    return "unknown"
+
+
+def intel_has_asked(comments: Any) -> bool:
+    """Return whether an Intel comment actually asked the customer to act."""
+    return latest_intel_request_index(comments) is not None
+
+
+def latest_intel_request_index(comments: Any) -> int | None:
+    """Index of the latest non-automated Intel request in chronological order."""
+    latest = None
+    for index, row in enumerate(normalize_comments(comments)):
+        author = row["author"].strip().lower()
+        if not author.startswith(INTEL_AUTHOR_PREFIXES):
+            continue
+        if AI_NOTE_MARKER.casefold() in row["text"].casefold():
+            continue
+        if INTEL_ASK_RE.search(row["text"]):
+            latest = index
+    return latest
+
+
+def customer_is_pending(comments: Any) -> bool:
+    """True only when the latest relevant handoff is an Intel request."""
+    rows = normalize_comments(comments)
+    request_index = latest_intel_request_index(rows)
+    if request_index is None:
+        return False
+    latest_customer_index = max(
+        (index for index, row in enumerate(rows)
+         if row["author"].strip().lower().startswith(CUSTOMER_AUTHOR_PREFIXES)),
+        default=-1,
+    )
+    return request_index > latest_customer_index
 
 
 def format_comments(rows: list[dict]) -> str:
@@ -316,6 +375,12 @@ class CaseDomainReader:
             subcat = resolve_subcategory(domain, subcat, self.domains,
                                          " ".join([str(res.get("clean_description") or ""),
                                                    description or "", subject or ""]))
+        action_owner = normalize_action_owner(res.get("action_owner"))
+        if action_owner == "customer":
+            action_owner = "customer" if customer_is_pending(comments) else "intel"
         return {"issue_domain": domain, "issue_subcategory": subcat,
                 "clean_description": str(res.get("clean_description") or "").strip(),
-                "reasoning": str(res.get("reasoning") or "").strip(), "raw": res}
+                "reasoning": str(res.get("reasoning") or "").strip(),
+                "action_owner": action_owner,
+                "next_action": re.sub(r"\s+", " ", str(res.get("next_action") or "")).strip()[:300],
+                "raw": res}

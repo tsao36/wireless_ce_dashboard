@@ -420,13 +420,18 @@ def yearly_weight_rows(
         }
 
         jira_id = _valid_id(row.get("jira_id")) or _valid_id(row.get("ips_jira_id"))
-        if jira_id:
-            jira_rows.setdefault((group_key, jira_id.casefold()), {**common, "source_type": "jira"})
-
         ips_id = _valid_ips_id(row.get("ips_case_number"))
+        if jira_id:
+            jira_rows.setdefault((group_key, jira_id.casefold()), {
+                **common,
+                "source_type": "jira",
+                "ips_case_number": ips_id,
+                "jira_id": jira_id,
+            })
+
         if ips_id:
             key = (group_key, ips_id)
-            ips_rows.setdefault(key, {**common, "source_type": "ips"})
+            ips_rows.setdefault(key, {**common, "source_type": "ips", "ips_case_number": ips_id})
             if _normalized(row.get("ips_jira_promo_status")) in {"promoted", "done"}:
                 promoted_ips.add(key)
 

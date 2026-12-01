@@ -162,6 +162,8 @@ CATEGORY_REVIEW_PATH = Path(
     )
 )
 CATEGORY_REVIEW_COLUMNS = (
+    "issue_key",
+    "jira_id",
     "ips_title",
     "ips_description",
     "predicted_category",
@@ -207,7 +209,7 @@ REVIEW_SUMMARY_KEYS = (
 )
 LLM_RETRY_AFTER = timedelta(minutes=30)
 CASE_READER_CACHE_PATH = ROOT / "cache" / "case_domain_reader_predictions.json"
-CASE_READER_PROMPT_VERSION = "checklist_rev1_0_v3_categories"
+CASE_READER_PROMPT_VERSION = "checklist_rev1_0_v4_next_action"
 CASE_READER_RETRY_AFTER = timedelta(minutes=30)
 CASE_READER_TIMEOUT_SECONDS = max(90.0, category_model._LLM_TIMEOUT_SECONDS)
 CASE_READER_LOCK = threading.Lock()
@@ -557,12 +559,14 @@ def _yearly_weighted_loading(
                 raise
         model_bundle, (category_weights, technology_weights, default_weight) = shared_resources["config"]
         to_classify = [row for row in annual_rows if row["source_type"] != "hsd"]
+        category_overrides = _reviewed_category_overrides()
         classified = category_model.classify_and_weight_rows(
             to_classify,
             model_bundle=model_bundle,
             category_weights=category_weights,
             category_technology_weights=technology_weights,
             default_weight=default_weight,
+            category_overrides=category_overrides,
         )
         weighted_by_group: dict[str, float] = {}
         for row in annual_rows:
@@ -825,6 +829,7 @@ def _load_test_team_loading() -> dict:
                 model_path=str(ROOT / "models" / "issue_category_model.joblib"),
                 weight_map_path=str(WEIGHT_MAP_PATH),
                 model_config=model_config,
+                category_overrides=_reviewed_category_overrides(),
             )
         category_order = _load_weight_category_display_order(str(WEIGHT_MAP_PATH))
         categories, rows = _build_combined_trial_table_data(
@@ -954,7 +959,20 @@ def _read_category_reviews() -> dict[str, dict]:
     if not CATEGORY_REVIEW_PATH.is_file():
         return {}
     with CATEGORY_REVIEW_PATH.open("r", encoding="utf-8-sig", newline="") as handle:
-        return {row["ips_case_number"]: row for row in csv.DictReader(handle) if row.get("ips_case_number")}
+        reviews = {}
+        for row in csv.DictReader(handle):
+            issue_key = str(row.get("issue_key") or row.get("ips_case_number") or row.get("jira_id") or "").strip()
+            if issue_key:
+                reviews[issue_key] = row
+        return reviews
+
+
+def _reviewed_category_overrides() -> dict[str, str]:
+    return {
+        category_model.category_override_key(review): str(review.get("human_category") or "").strip()
+        for review in _read_category_reviews().values()
+        if str(review.get("human_category") or "").strip()
+    }
 
 
 def _write_category_reviews(reviews: dict[str, dict]) -> None:
@@ -1306,9 +1324,14 @@ def _run_case_reader_backfill(queue: dict[str, dict]) -> None:
                 "category": cached.get("category"),
                 "domain": cached.get("domain", ""),
                 "subcategory": cached.get("subcategory", ""),
+                "action_owner": cached.get("action_owner", "unknown"),
+                "next_action": cached.get("next_action", ""),
             }
         else:
             pending.append((case_number, issue, inputs, comments, input_hash))
+
+    reviewed_case_numbers = set(_read_category_reviews())
+    pending.sort(key=lambda item: item[0] not in reviewed_case_numbers)
 
     with CASE_READER_LOCK:
         CASE_READER_STATE.update(
@@ -1345,6 +1368,8 @@ def _run_case_reader_backfill(queue: dict[str, dict]) -> None:
             "category": _case_reader_category(domain, subcategory),
             "domain": domain,
             "subcategory": subcategory,
+            "action_owner": str(result.get("action_owner") or "unknown"),
+            "next_action": str(result.get("next_action") or "").strip()[:300],
         }
         cache[case_number] = {
             **prediction,
@@ -1639,9 +1664,11 @@ def _llm_payload() -> dict:
                     "confidence": cached["confidence"],
                 }
         payload[slot] = {"status": _llm_status(slot), "predictions": predictions}
+    case_reader_predictions = _case_reader_payload()["predictions"]
     for case_number, issue in CATEGORY_CACHE["queue"].items():
         cached1 = _llm_prediction_for(issue, "llm")
         cached2 = _llm_prediction_for(issue, "llm2")
+        case_reader = case_reader_predictions.get(case_number) or {}
         hybrid_predictions[case_number] = category_model.predict_issue_category_hybrid(
             {
                 "ips_case_number": case_number,
@@ -1652,6 +1679,7 @@ def _llm_payload() -> dict:
                 "ml_secondary_category": issue.get("ml_secondary_category"),
                 "llm1": cached1,
                 "llm2": cached2,
+                "case_reader_category": case_reader.get("category"),
             },
             model_bundle=CATEGORY_CACHE["bundle"],
         )
@@ -1677,6 +1705,7 @@ def _load_category_prediction() -> dict:
             row[f"{slot}_confidence"] = llm["confidence"] if llm else None
             row[f"{slot}_secondary_category"] = llm.get("secondary_category") if llm else None
             llm_records["llm1" if slot == "llm" else "llm2"] = llm
+        case_reader = case_reader_predictions.get(case_number) or {}
         route = category_model.predict_issue_category_hybrid(
             {
                 "ips_case_number": case_number,
@@ -1685,6 +1714,7 @@ def _load_category_prediction() -> dict:
                 "ml_pred": issue["predicted_category"],
                 "ml_confidence": issue["confidence"],
                 "ml_secondary_category": issue.get("ml_secondary_category"),
+                "case_reader_category": case_reader.get("category"),
                 **llm_records,
             },
             model_bundle=CATEGORY_CACHE["bundle"],
@@ -1696,10 +1726,11 @@ def _load_category_prediction() -> dict:
             "secondary_category": route["secondary_category"],
             "needs_human_review": route["needs_human_review"],
         })
-        case_reader = case_reader_predictions.get(case_number) or {}
         row["case_reader_category"] = case_reader.get("category")
         row["case_reader_domain"] = case_reader.get("domain", "")
         row["case_reader_subcategory"] = case_reader.get("subcategory", "")
+        row["case_reader_action_owner"] = case_reader.get("action_owner", "unknown")
+        row["case_reader_next_action"] = case_reader.get("next_action", "")
         issues.append(row)
     return {
         "year": CURRENT_YEAR,
@@ -1714,49 +1745,134 @@ def _load_category_prediction() -> dict:
     }
 
 
+def _category_review_loading_impact(issue: dict, previous_category: str, human_category: str) -> dict:
+    model_bundle = CATEGORY_CACHE["bundle"] or category_model.load_category_model(str(CATEGORY_MODEL_PATH))
+    category_weights, technology_weights, default_weight = category_model.load_weight_map(str(WEIGHT_MAP_PATH))
+    row = {
+        "ips_case_number": issue.get("ips_case_number", ""),
+        "jira_id": issue.get("jira_id", ""),
+        "title": issue["ips_title"],
+        "technology": issue["technology"],
+        "is_field_issue": "field issue" in issue["ips_title"].casefold(),
+    }
+    previous_override = str(previous_category or "").strip()
+    current_override = str(human_category or "").strip()
+    issue_key = category_model.category_override_key(row)
+    previous = category_model.classify_and_weight_rows(
+        [row], model_bundle=model_bundle, category_weights=category_weights,
+        category_technology_weights=technology_weights, default_weight=default_weight,
+        category_overrides={issue_key: previous_override} if previous_override else {},
+    )[0]
+    current = category_model.classify_and_weight_rows(
+        [row], model_bundle=model_bundle, category_weights=category_weights,
+        category_technology_weights=technology_weights, default_weight=default_weight,
+        category_overrides={issue_key: current_override} if current_override else {},
+    )[0]
+    previous_weight = float(previous.get("issue_weight") or 0.0)
+    current_weight = float(current.get("issue_weight") or 0.0)
+    active_loading = _load_test_team_loading()
+    engineer_key = issue["engineer"].casefold()
+    engineer_row = next(
+        (item for item in active_loading.get("rows") or [] if str(item.get("name") or "").casefold() == engineer_key),
+        None,
+    )
+    engineer_total = float((engineer_row or {}).get("weighted_loading_value") or 0.0)
+    team_total = sum(float(item.get("weighted_loading_value") or 0.0) for item in active_loading.get("rows") or [])
+    weight_delta = round(current_weight - previous_weight, 4)
+    return {
+        "previous_category": str(previous.get("predicted_human_category") or ""),
+        "category": str(current.get("predicted_human_category") or ""),
+        "previous_issue_weight": round(previous_weight, 4),
+        "issue_weight": round(current_weight, 4),
+        "issue_weight_delta": weight_delta,
+        "engineer": issue["engineer"],
+        "engineer_weighted_loading": round(engineer_total, 2),
+        "overall_weighted_loading": round(team_total, 2),
+    }
+
+
 def _save_category_review(payload: dict) -> dict:
     case_number = str(payload.get("ips_case_number") or "").strip()
+    jira_id = str(payload.get("jira_id") or "").strip().upper()
     human_category = str(payload.get("human_category") or "").strip()
     reviewer = str(payload.get("reviewer") or "").strip()
-    if case_number not in CATEGORY_CACHE["queue"]:
+    if case_number and case_number not in CATEGORY_CACHE["queue"]:
         _load_category_queue()
-    issue = CATEGORY_CACHE["queue"].get(case_number)
+    issue = CATEGORY_CACHE["queue"].get(case_number) if case_number else None
+    if issue is None and jira_id:
+        active_loading = _load_test_team_loading()
+        for engineer_row in active_loading.get("rows") or []:
+            detail = next(
+                (
+                    item for item in (engineer_row.get("issue_details") or [])
+                    if str(item.get("source_type") or "").strip().lower() == "jira"
+                    and str(item.get("jira_id") or "").strip().upper() == jira_id
+                ),
+                None,
+            )
+            if detail:
+                technology = str(detail.get("technology") or "").strip()
+                if not technology:
+                    technology = {
+                        "WIFI": "WiFi",
+                        "BT": "BT",
+                        "CIE": "Software",
+                        "WOT": "Tools",
+                    }.get(jira_id.partition("-")[0], "")
+                issue = {
+                    "ips_case_number": "",
+                    "jira_id": jira_id,
+                    "ips_title": str(detail.get("ips_title") or "").strip(),
+                    "technology": technology,
+                    "predicted_category": str(detail.get("category") or "").strip(),
+                    "engineer": str(engineer_row.get("name") or "").strip(),
+                }
+                break
     if issue is None:
-        raise ValueError("This issue is not in the current review list. Reload the page.")
+        raise ValueError("This issue is not in the current loading list. Reload the page.")
     if reviewer not in CATEGORY_CACHE["reviewers"]:
         raise ValueError("Choose your name under 'Reviewing as' before saving.")
     if human_category and human_category not in _category_labels():
         raise ValueError("Pick a category from the list.")
 
+    issue_key = category_model.category_override_key(issue)
     with CATEGORY_LOCK:
         reviews = _read_category_reviews()
+        previous_review = reviews.get(issue_key) or {}
+        previous_category = str(previous_review.get("human_category") or "").strip()
         if not human_category:
-            reviews.pop(case_number, None)
+            reviews.pop(issue_key, None)
             _write_category_reviews(reviews)
-            return {"ips_case_number": case_number, "review": None}
-        llm = _llm_prediction_for(issue)
-        llm2 = _llm_prediction_for(issue, "llm2")
-        case_reader = _case_reader_payload()["predictions"].get(case_number) or {}
-        review = {
-            "ips_title": issue["ips_title"],
-            # Saved so the weekly retrain learns from the same description/environment text the model predicts on.
-            "ips_description": CATEGORY_CACHE["details"].get(case_number, {}).get("llm_context", ""),
-            "predicted_category": issue["predicted_category"],
-            "technology": issue["technology"],
-            "human_category": human_category,
-            "ips_case_number": case_number,
-            "verdict": "correct" if human_category == issue["predicted_category"] else "corrected",
-            "llm_category": llm["category"] if llm else "",
-            "llm2_category": llm2["category"] if llm2 else "",
-            "case_reader_category": case_reader.get("category") or "",
-            "reviewer": reviewer,
-            "reviewed_at": datetime.now().isoformat(timespec="seconds"),
-        }
-        reviews[case_number] = review
-        _write_category_reviews(reviews)
+        else:
+            llm = _llm_prediction_for(issue) if case_number else None
+            llm2 = _llm_prediction_for(issue, "llm2") if case_number else None
+            case_reader = _case_reader_payload()["predictions"].get(case_number) or {} if case_number else {}
+            review = {
+                "issue_key": issue_key,
+                "jira_id": jira_id,
+                "ips_title": issue["ips_title"],
+                # Saved so the weekly retrain learns from the same description/environment text the model predicts on.
+                "ips_description": CATEGORY_CACHE["details"].get(case_number, {}).get("llm_context", ""),
+                "predicted_category": issue["predicted_category"],
+                "technology": issue["technology"],
+                "human_category": human_category,
+                "ips_case_number": case_number,
+                "verdict": "correct" if human_category == issue["predicted_category"] else "corrected",
+                "llm_category": llm["category"] if llm else "",
+                "llm2_category": llm2["category"] if llm2 else "",
+                "case_reader_category": case_reader.get("category") or "",
+                "reviewer": reviewer,
+                "reviewed_at": datetime.now().isoformat(timespec="seconds"),
+            }
+            reviews[issue_key] = review
+            _write_category_reviews(reviews)
+    weighting = _category_review_loading_impact(issue, previous_category, human_category)
     return {
         "ips_case_number": case_number,
-        "review": {key: review[key] for key in REVIEW_SUMMARY_KEYS},
+        "jira_id": jira_id,
+        "issue_key": issue_key,
+        "review": {key: review[key] for key in REVIEW_SUMMARY_KEYS} if human_category else None,
+        "weighting": weighting,
     }
 
 

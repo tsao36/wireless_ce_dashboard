@@ -107,6 +107,10 @@
     .route-badge.fast { color:#263F5C; border-color:#8DA6C1; background:#E8EFF6; }
     .route-badge.consensus { color:#67441F; border-color:#C89A5A; background:#F5EDDE; }
     .route-badge.review { color:#7A3527; border-color:#C78B79; background:#F6E8E3; }
+    .pending-party { display:block; max-width:180px; margin-top:3px; color:var(--muted); font-size:11px; font-weight:700; line-height:1.35; overflow-wrap:anywhere; }
+    .pending-party.customer { color:var(--accent-ink); }
+    .loading-impact { display:block; max-width:210px; margin-top:5px; color:var(--muted); font-size:11px; line-height:1.45; font-variant-numeric:tabular-nums; }
+    .loading-impact strong { color:var(--ink); }
     .secondary-category { color:var(--muted); font-size:12px; }
     .call { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:250px; }
     .confirm { min-height:34px; padding:6px 12px; border:1px solid var(--deep); border-radius:5px; color:#FAF9F3; background:var(--deep); font:700 13px "Segoe UI",Tahoma,sans-serif; cursor:pointer; }
@@ -117,6 +121,8 @@
     .field.check input { width:16px; height:16px; }
     .correct-select { min-height:34px; max-width:170px; padding:6px 8px; border:1px solid var(--line); border-radius:5px; color:var(--ink); background:#fff; font:13px "Segoe UI",Tahoma,sans-serif; }
     .confirm:disabled,.correct-select:disabled { cursor:not-allowed; opacity:.5; }
+    .category-correction { display:flex; flex-wrap:wrap; align-items:center; gap:6px; width:100%; padding-top:4px; }
+    .category-correction .correct-select { flex:1 1 150px; }
     .verdict { display:flex; flex-direction:column; gap:2px; }
     .verdict strong.corrected { color:var(--accent-ink); }
     .verdict span { color:var(--muted); font-size:12px; }
@@ -183,7 +189,7 @@
               <tbody>
                 <tr><th scope="row">ML model</th><td class="num" id="ml-acc">–</td><td id="ml-n">0</td><td class="role">Weighted loading</td></tr>
                 <tr><th scope="row">Hybrid router</th><td class="num" id="hybrid-acc">–</td><td id="hybrid-n">0</td><td class="role">Primary category and review routing</td></tr>
-                <tr><th scope="row" id="case-reader-name">Case reader</th><td class="num" id="case-reader-acc">–</td><td id="case-reader-n">0</td><td class="role">Shadow prediction only</td></tr>
+                <tr><th scope="row" id="case-reader-name">Case reader</th><td class="num" id="case-reader-acc">–</td><td id="case-reader-n">0</td><td class="role">Hybrid primary when available</td></tr>
                 <tr><th scope="row" id="llm-name">LLM</th><td class="num" id="llm-acc">–</td><td id="llm-n">0</td><td class="role">Monitoring only</td></tr>
                 <tr id="llm2-row"><th scope="row" id="llm2-name">LLM 2</th><td class="num" id="llm2-acc">–</td><td id="llm2-n">0</td><td class="role">Monitoring only</td></tr>
               </tbody>
@@ -241,7 +247,7 @@
       <div class="empty" id="empty" hidden></div>
       <div class="table-footer" id="table-footer" hidden><span id="showing"></span><button class="show-more" type="button" id="show-more">Show 50 more</button></div>
     </section>
-    <p class="footnote" id="footnote">Weighted loading uses the ML model. The hybrid router, LLMs, and case reader are comparison-only. Case reader accuracy excludes checklist outputs without a direct dashboard-category mapping. Reviews are saved to the tuning project's CFE_input folder, where the weekly tuning run picks them up. Software (CIE) issues are always ICPS/Killer by rule, so they are not listed.</p>
+    <p class="footnote" id="footnote">Weighted loading uses reviewed categories when available and the ML model otherwise. Updating a category immediately recalculates that issue's weight and the engineer's weighted loading total. Reviews are saved to the tuning project's CFE_input folder for the next retraining cycle. Software (CIE) issues are always ICPS/Killer by rule, so they are not listed.</p>
   </main>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
@@ -255,10 +261,10 @@
     const $ = selector => document.querySelector(selector);
     const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
     const pct = value => value == null ? '–' : `${(Number(value) * 100).toFixed(1)}%`;
-    const routingTierLabel = tier => ({ Tier1_Rule: 'Rule', Tier2_ML_HighConf: 'ML high confidence', Tier3_LLM_Consensus: 'LLM consensus', Tier3_Disagreement_Queue: 'Human review' }[tier] || 'Unrouted');
-    const routingTierClass = tier => ({ Tier1_Rule: 'rule', Tier2_ML_HighConf: 'fast', Tier3_LLM_Consensus: 'consensus', Tier3_Disagreement_Queue: 'review' }[tier] || 'review');
+    const routingTierLabel = tier => ({ Tier1_Rule: 'Rule', Tier2_CaseReader: 'Case reader', Tier2_ML_HighConf: 'ML high confidence', Tier3_LLM_Consensus: 'LLM consensus', Tier3_Disagreement_Queue: 'Human review' }[tier] || 'Unrouted');
+    const routingTierClass = tier => ({ Tier1_Rule: 'rule', Tier2_CaseReader: 'consensus', Tier2_ML_HighConf: 'fast', Tier3_LLM_Consensus: 'consensus', Tier3_Disagreement_Queue: 'review' }[tier] || 'review');
     const link = (label, url) => /^https:\/\//i.test(url || '') ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>` : esc(label);
-    const state = { data: null, filter: 'todo', shown: PAGE_SIZE, keepVisible: new Set(), saving: new Set(), newCases: new Set() };
+    const state = { data: null, filter: 'todo', shown: PAGE_SIZE, keepVisible: new Set(), saving: new Set(), newCases: new Set(), loadingByEngineer: new Map(), overallLoading: null };
     let toastTimer;
 
     function showToast(message) {
@@ -413,29 +419,38 @@
         : a.confidence - b.confidence || b.created.localeCompare(a.created));
     }
 
+    function correctionControl(issue, disabled) {
+      const current = issue.review?.human_category || '';
+      const options = state.data.categories.map(name => `<option value="${esc(name)}"${name === current ? ' selected' : ''}>${esc(name)}</option>`).join('');
+      return `<div class="category-correction"><select class="correct-select" data-action="correct" ${disabled} aria-label="Set the correct category for case ${esc(issue.ips_case_number)}"><option value="">Choose correct category...</option>${options}</select><button class="confirm alt" type="button" data-action="update-category" ${disabled} aria-label="Update category for case ${esc(issue.ips_case_number)}">Update category</button></div>`;
+    }
+
     function callCell(issue) {
       const busy = state.saving.has(issue.ips_case_number);
       const disabled = !reviewer() || busy ? 'disabled' : '';
+      const correction = correctionControl(issue, disabled);
       if (issue.review) {
         const corrected = issue.review.verdict === 'corrected';
         const llmVerdict = LLM_SLOTS.map(slot => {
           const answer = llmAnswer(issue, slot);
           return answer ? ` · ${llmLabel(slot)} ${answer === issue.review.human_category ? 'right' : 'wrong'}` : '';
         }).join('');
-        return `<div class="call"><div class="verdict"><strong class="${corrected ? 'corrected' : ''}">${corrected ? `Corrected to ${esc(issue.review.human_category)}` : 'ML confirmed correct'}</strong><span>by ${esc(issue.review.reviewer)} · ${esc((issue.review.reviewed_at || '').slice(0, 10))}${esc(llmVerdict)}</span></div><button class="undo" type="button" data-action="undo" ${disabled} aria-label="Undo review of case ${esc(issue.ips_case_number)}">Undo</button></div>`;
+        return `<div class="call"><div class="verdict"><strong class="${corrected ? 'corrected' : ''}">${corrected ? `Corrected to ${esc(issue.review.human_category)}` : 'ML confirmed correct'}</strong><span>by ${esc(issue.review.reviewer)} · ${esc((issue.review.reviewed_at || '').slice(0, 10))}${esc(llmVerdict)}</span></div>${correction}<button class="undo" type="button" data-action="undo" ${disabled} aria-label="Undo review of case ${esc(issue.ips_case_number)}">Undo</button></div>`;
       }
       const sources = new Map([[issue.predicted_category, ['ML']]]);
+      if (issue.case_reader_category) {
+        sources.set(issue.case_reader_category, [...(sources.get(issue.case_reader_category) || []), 'Case reader']);
+      }
       LLM_SLOTS.forEach(slot => {
         const answer = issue[`${slot}_category`];
         if (answer) sources.set(answer, [...(sources.get(answer) || []), llmLabel(slot)]);
       });
       const differs = sources.size > 1;
       const shown = [...sources.keys()];
-      const options = state.data.categories.filter(name => !shown.includes(name)).map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('');
       const buttons = differs
         ? shown.map((category, index) => `<button class="confirm ${index ? 'alt' : ''}" type="button" data-action="pick" data-category="${esc(category)}" ${disabled} aria-label="${esc(sources.get(category).join(' and '))} right: ${esc(category)} for case ${esc(issue.ips_case_number)}">${esc(category)} (${esc(sources.get(category).join(', '))})</button>`).join('')
         : `<button class="confirm" type="button" data-action="pick" data-category="${esc(issue.predicted_category)}" ${disabled} aria-label="Prediction ${esc(issue.predicted_category)} is correct for case ${esc(issue.ips_case_number)}">Correct</button>`;
-      return `<div class="call">${buttons}<select class="correct-select" data-action="correct" ${disabled} aria-label="Pick the right category for case ${esc(issue.ips_case_number)}"><option value="">${differs ? 'None of these, pick...' : 'Wrong, pick...'}</option>${options}</select></div>`;
+      return `<div class="call">${buttons}${correction}</div>`;
     }
 
     function llmLine(issue) {
@@ -461,12 +476,19 @@
 
     function rowHtml(issue) {
       const confidence = Math.round(issue.confidence * 100);
+      const pendingLabel = issue.case_reader_action_owner === 'customer' ? 'Customer pending' : issue.case_reader_action_owner === 'intel' ? 'Engineer pending' : '';
+      const pendingTitle = issue.case_reader_next_action || '';
+      const impact = issue.weighting;
+      const engineerLoading = state.loadingByEngineer.get(issue.engineer) ?? impact?.engineer_weighted_loading;
+      const loadingText = impact ? `Issue weight <strong>${esc(Number(impact.issue_weight).toFixed(2))}</strong>${impact.issue_weight_delta ? ` (${impact.issue_weight_delta > 0 ? '+' : ''}${esc(Number(impact.issue_weight_delta).toFixed(2))})` : ''}` : '';
+      const engineerText = engineerLoading == null ? '' : `Engineer total <strong>${esc(Number(engineerLoading).toFixed(2))}</strong>`;
+      const teamText = state.overallLoading == null ? '' : `Team total <strong>${esc(Number(state.overallLoading).toFixed(2))}</strong>`;
       return `<tr data-case="${esc(issue.ips_case_number)}" class="${state.keepVisible.has(issue.ips_case_number) ? 'just-saved' : ''}">
         <td class="nowrap">${link(issue.ips_case_number, issue.ips_url)}${state.newCases.has(issue.ips_case_number) ? '<span class="new-tag">New</span>' : ''}</td>
         <td class="nowrap">${esc(issue.created)}</td>
         <td class="title">${esc(issue.ips_title)}</td>
         <td class="nowrap">${esc(issue.technology || '–')}</td>
-        <td class="nowrap">${esc(issue.engineer)}</td>
+        <td class="nowrap">${esc(issue.engineer)}${pendingLabel ? `<span class="pending-party ${issue.case_reader_action_owner === 'customer' ? 'customer' : ''}" title="${esc(pendingTitle)}">${esc(pendingLabel)}</span>` : ''}${loadingText || engineerText || teamText ? `<span class="loading-impact">${loadingText}${loadingText && (engineerText || teamText) ? '<br>' : ''}${engineerText}${engineerText && teamText ? ' · ' : ''}${teamText}</span>` : ''}</td>
         <td><div class="prediction"><div class="pred-line hybrid"><span class="pred-source">HYBRID</span><strong>${esc(issue.hybrid_category || issue.predicted_category)}</strong></div><div class="pred-line"><span class="pred-source">ML</span><strong>${esc(issue.predicted_category)}</strong></div><span class="confidence"><span class="confidence-bar" aria-hidden="true"><span style="width:${confidence}%"></span></span>${confidence}% ML confidence</span><div class="route-line"><span class="pred-source">ROUTE</span><span class="route-badge ${routingTierClass(issue.routing_tier)}">${esc(routingTierLabel(issue.routing_tier))}</span></div>${issue.secondary_category ? `<div class="secondary-category">Secondary: ${esc(issue.secondary_category)}</div>` : ''}${caseReaderLine(issue)}${llmLine(issue)}</div></td>
         <td>${callCell(issue)}</td>
       </tr>`;
@@ -503,13 +525,21 @@
         const result = await response.json();
         if (!response.ok) throw new Error(result.message || `HTTP ${response.status}`);
         issue.review = result.review;
+        issue.weighting = result.weighting;
+        if (result.weighting) {
+          state.loadingByEngineer.set(result.weighting.engineer, result.weighting.engineer_weighted_loading);
+          state.overallLoading = result.weighting.overall_weighted_loading;
+        }
         state.keepVisible.add(issue.ips_case_number);
         const total = state.data.issues.filter(item => item.review).length;
-        showToast(humanCategory ? `Saved. ${plural(total, 'issue')} reviewed so far. Thank you!` : 'Review removed.');
+        const loading = result.weighting
+          ? ` ${result.weighting.engineer} loading: ${Number(result.weighting.engineer_weighted_loading).toFixed(2)}; team total: ${Number(result.weighting.overall_weighted_loading).toFixed(2)}.`
+          : '';
+        showToast((humanCategory ? `Category saved. ${plural(total, 'issue')} reviewed.` : 'Review removed.') + loading);
       } catch (error) {
         showToast(`Could not save: ${error.message}`);
       } finally {
-        state.saving.delete(issue.ips_case_number); updateRow(issue); renderStats();
+        state.saving.delete(issue.ips_case_number); renderTable(); renderStats();
         const base = state.data.issues.filter(matchesBaseFilters);
         $('#count-todo').textContent = `(${base.filter(item => !item.review).length})`;
         $('#count-reviewed').textContent = `(${base.filter(item => item.review).length})`;
@@ -544,10 +574,14 @@
             if (!prediction) return;
             if (prediction.category === issue.case_reader_category
               && prediction.domain === issue.case_reader_domain
-              && prediction.subcategory === issue.case_reader_subcategory) return;
+              && prediction.subcategory === issue.case_reader_subcategory
+              && prediction.action_owner === issue.case_reader_action_owner
+              && prediction.next_action === issue.case_reader_next_action) return;
             issue.case_reader_category = prediction.category;
             issue.case_reader_domain = prediction.domain;
             issue.case_reader_subcategory = prediction.subcategory;
+            issue.case_reader_action_owner = prediction.action_owner || 'unknown';
+            issue.case_reader_next_action = prediction.next_action || '';
             changed.add(issue);
           });
         }
@@ -593,7 +627,7 @@
         trackNewIssues(data.issues);
         const predicted = [...new Set(data.issues.map(issue => issue.predicted_category))].sort((a, b) => a.localeCompare(b));
         $('#category-filter').innerHTML = '<option value="">Any category</option>' + predicted.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('');
-        $('#footnote').textContent = `Weighted loading uses the ML model; the hybrid router, LLMs, and case reader are comparison-only. The case reader uses available IPS descriptions, environment details, and internal comments; attachment metadata and image descriptions are not currently collected here. Its accuracy excludes checklist outputs without a direct dashboard-category mapping. Reviews are saved to ${data.review_file} in the tuning project's CFE_input folder, where the weekly tuning run picks them up. Software (CIE) issues are always ICPS/Killer by rule, so they are not listed.`;
+        $('#footnote').textContent = `Weighted loading uses reviewed categories when available and the ML model otherwise. Updating a category immediately recalculates the issue weight, the engineer's total, and the team total. Reader, LLM, and hybrid outputs remain comparison signals. Reviews are saved to ${data.review_file} in the tuning project's CFE_input folder. Software (CIE) issues are always ICPS/Killer by rule, so they are not listed.`;
         $('#review-title').textContent = `Review ${data.year} predictions`;
         renderModel(); renderStats(); renderTable();
         status.classList.remove('error'); status.textContent = `${data.issues.length} issues created in ${data.year}${state.newCases.size ? ` · ${state.newCases.size} new` : ''}`;
@@ -625,11 +659,13 @@
     const issueFor = element => state.data.issues.find(issue => issue.ips_case_number === element.closest('tr').dataset.case);
     $('#review-body').addEventListener('click', event => {
       const button = event.target.closest('button[data-action]'); if (!button) return;
+      if (button.dataset.action === 'update-category') {
+        const select = button.closest('.category-correction')?.querySelector('select[data-action="correct"]');
+        if (!select?.value) { showToast('Choose the correct category first.'); return; }
+        saveReview(issueFor(button), select.value);
+        return;
+      }
       saveReview(issueFor(button), button.dataset.action === 'pick' ? button.dataset.category : '');
-    });
-    $('#review-body').addEventListener('change', event => {
-      const select = event.target.closest('select[data-action="correct"]'); if (!select || !select.value) return;
-      saveReview(issueFor(select), select.value);
     });
     load();
   </script>
