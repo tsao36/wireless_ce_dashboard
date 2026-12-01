@@ -1,0 +1,410 @@
+[
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"jira_sw_change_percentage",
+        "DAX":" (      DIVIDE( \t    SUM('ips_jira_bugs'[jira_is_sw_change]), \t    COUNTA('ips_jira_bugs'[jira_id])     ) )",
+        "Description":null,
+        "FormatString":"0%;-0%;0%",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"ips_promotion_percentage",
+        "DAX":" INT(100 *     DIVIDE(         SUM('ips_jira_bugs'[is_ips_promoted_to_jira]),         COUNT('ips_jira_bugs'[ips_case_number])     ) )",
+        "Description":null,
+        "FormatString":null,
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"jira_avg_nun_of_reporter_comments",
+        "DAX":" DIVIDE( \tSUM('ips_jira_bugs'[num_of_comments_by_reporter]), \tCOUNTA('ips_jira_bugs'[jira_id]) )",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"total_tat_days",
+        "DAX":"     INT(         DIVIDE(             (                 AVERAGE(ips_jira_bugs[ips_tat_till_jira_hours]) +                  AVERAGE(ips_jira_bugs[jira_sighting_hours]) +                  AVERAGE(ips_jira_bugs[jira_open_hours]) +                  AVERAGE(ips_jira_bugs[jira_in_progress_hours]) +                  AVERAGE(ips_jira_bugs[jira_pending_hours])             ), 24         )     )",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"jira_sighting_percentage",
+        "DAX":"     COUNTROWS(FILTER(ips_jira_bugs, ips_jira_bugs[jira_sighting_hours] > 0 && ips_jira_bugs[jira_is_sw_change])) \/  \/\/ sighting fixed only     COUNTROWS(FILTER(ips_jira_bugs, ips_jira_bugs[jira_is_sw_change]))                                              \/\/ all fixed bugs",
+        "Description":null,
+        "FormatString":"0%;-0%;0%",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"jira_originated_from_ips_percentage",
+        "DAX":"     COUNTROWS(FILTER(ips_jira_bugs, ips_jira_bugs[ips_case_number] > 0 && ips_jira_bugs[jira_is_sw_change])) \/  \/\/ bugs having IPS     COUNTROWS(FILTER(ips_jira_bugs, ips_jira_bugs[jira_is_sw_change]))                                          \/\/ all fixed bugs",
+        "Description":null,
+        "FormatString":"0%;-0%;0%",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"jira_total_num_of_fixed_bugs",
+        "DAX":"0 + COUNTROWS(FILTER(ips_jira_bugs, ips_jira_bugs[jira_is_sw_change]))",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"total_num_of_ips",
+        "DAX":" COALESCE(     CALCULATE(         DISTINCTCOUNT(ips_jira_bugs[ips_case_number]),         KEEPFILTERS(ips_jira_bugs[ips_case_number] > 0)         -- Do NOT exclude \"closed\" here; closed = work done and must be counted     ),     0 )",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"num_of_promoted_ips",
+        "DAX":" COALESCE(     CALCULATE(         DISTINCTCOUNT(ips_jira_bugs[ips_case_number]),         KEEPFILTERS(ips_jira_bugs[ips_case_number] > 0),         KEEPFILTERS( UPPER(TRIM(ips_jira_bugs[ips_jira_promo_status])) IN { \"PROMOTED\", \"DONE\" } )         -- We include closed by not filtering sub_status here     ),     0 )",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"num_of_not_promoted_ips",
+        "DAX":" VAR _total = [total_num_of_ips] VAR _prom  = [num_of_promoted_ips] RETURN COALESCE( MAX( _total - _prom, 0 ), 0 )",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"total_num_of_jira",
+        "DAX":"[total_num_of_jira_all_status]",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"total_current_issue_count",
+        "DAX":" VAR JiraIssues =     [total_num_of_jira]  VAR NotPromotedIPS =     [num_of_not_promoted_ips]  VAR StaleIPS =     [total_num_of_stale_ips]  VAR ClosePendingIPS =     [total_num_of_close_pending_ips]  VAR HSD =     [num_of_not_promoted_hsd]  VAR StaleHSD =     [total_num_of_stale_hsd]  RETURN COALESCE (     JiraIssues         + NotPromotedIPS         - StaleIPS         - ClosePendingIPS         + HSD         - StaleHSD,     0 )",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"jira_triage_rate",
+        "DAX":"DIVIDE(ips_jira_bugs[num_of_promoted_ips], ips_jira_bugs[total_num_of_ips], 0)",
+        "Description":null,
+        "FormatString":"0%;-0%;0%",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"total_open_wifi_7_bugs",
+        "DAX":"COUNTROWS(FILTER(ips_jira_bugs, ips_jira_bugs[is_bug_open] && ips_jira_bugs[is_wifi_7])) + 0",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"total_open_meteor_lake_bugs",
+        "DAX":"COUNTROWS(FILTER(ips_jira_bugs, ips_jira_bugs[is_bug_open] && ips_jira_bugs[is_meteor_lake])) + 0",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"total_AVG_tat_days_CFE",
+        "DAX":"     INT(         DIVIDE(             (                 AVERAGE(ips_jira_bugs[ips_tat_till_jira_hours]) +                  AVERAGE(ips_jira_bugs[jira_sighting_hours]) +                  AVERAGE(ips_jira_bugs[jira_pending_hours])             ), 24         )     )",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"total_num_of_close_pending_ips",
+        "DAX":" COALESCE (     CALCULATE (         DISTINCTCOUNT ( ips_jira_bugs[ips_case_number] ),         ips_jira_bugs[ips_case_number] > 0,         LOWER ( TRIM ( ips_jira_bugs[ips_sub_status] ) ) = \"close-pending\",         UPPER ( TRIM ( ips_jira_bugs[ips_jira_promo_status] ) ) = \"NOT YET PROMOTED\"     ),     0 )",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"Total_num_of_open_ips",
+        "DAX":" CALCULATE(     DISTINCTCOUNT('ips_jira_bugs'[ips_case_number]),     KEEPFILTERS('ips_jira_bugs'[ips_status] = \"Open\"),     KEEPFILTERS('ips_jira_bugs'[ips_case_number] > 0) )",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"Issue Fixed Rate",
+        "DAX":null,
+        "Description":null,
+        "FormatString":null,
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"total_open_bugs",
+        "DAX":"COUNTROWS(FILTER(ips_jira_bugs, ips_jira_bugs[is_bug_open])) + 0",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"Sighting_Open_Rate",
+        "DAX":"DIVIDE([Bug_num_of_open_sighting],[total_num_of_sighting])",
+        "Description":null,
+        "FormatString":"0.0%;-0.0%;0.0%",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"total_num_of_sighting",
+        "DAX":"[total_num_of_ips] + [total_num_of_jira] - [num_of_promoted_ips]\/\/total number of issue ips+jira",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"Bug_num_of_open_sighting",
+        "DAX":"countrows(FILTER(ips_jira_bugs,ips_jira_bugs[bug_status_custom] in {\"open\"}))",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"Bug_num_of_closed_sighting",
+        "DAX":"countrows(FILTER(ips_jira_bugs,ips_jira_bugs[bug_status_custom] in {\"closed\"})) \/\/bug status custom is closed",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"RPL-S Refresh PV",
+        "DAX":"\"2023'09\"",
+        "Description":null,
+        "FormatString":null,
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"RPL-S PV",
+        "DAX":"\"2022'09\"",
+        "Description":null,
+        "FormatString":null,
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"RPL-P PV",
+        "DAX":"\"2022'12\"",
+        "Description":null,
+        "FormatString":null,
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"Bug_num_of_closed_verify_implemented_sighting",
+        "DAX":"countrows(FILTER(ips_jira_bugs,ips_jira_bugs[bug_status_custom] IN {\"Verify\"})) \/\/bug status custom is closed, verify, implemented",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"customer_custom",
+        "DAX":"SWITCH ( TRUE(), AND ( ips_jira_bugs[customer] = \"LENOVO\", ips_jira_bugs[reporter] = \"Wesley Kuo\" ), \"LENOVO Thinkpad\", AND ( ips_jira_bugs[customer] = \"LENOVO\", ips_jira_bugs[reporter] = \"Juan Zou\" ), \"LENOVO Ideapad\", AND ( ips_jira_bugs[customer] = \"LENOVO\", ips_jira_bugs[reporter] = \"Timdaway Lai\" ), \"LENOVO Thinkpad\", AND ( ips_jira_bugs[customer] = \"LENOVO\", ips_jira_bugs[reporter] = \"Zhiqiang Cai\" ), \"LENOVO Ideapad\", AND ( ips_jira_bugs[customer] = \"NA\", ips_jira_bugs[reporter] = \"Ling-yuan Tu\" ), \"ICS\", AND ( ips_jira_bugs[customer] = \"NA\", ips_jira_bugs[reporter] = \"Dale Cronau\" ), \"Field Issue\", ips_jira_bugs[customer] )",
+        "Description":null,
+        "FormatString":null,
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"bug_origin",
+        "DAX":"VAR ipsNum = VALUE ( ips_jira_bugs[ips_case_number] ) VAR hasIPS = NOT ISBLANK ( ipsNum ) && ipsNum > 0 VAR hasHSD = NOT ISBLANK ( ips_jira_bugs[hsd_submitted_date] ) RETURN SWITCH ( TRUE(), hasIPS, \"IPS\", hasHSD, \"HSD\", \"JIRA\" )",
+        "Description":null,
+        "FormatString":null,
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"bug_created_date",
+        "DAX":"VAR origin = ips_jira_bugs[bug_origin] VAR ipsDate = ips_jira_bugs[ips_created_date] VAR hsdDate = ips_jira_bugs[hsd_submitted_date] VAR jiraDate = ips_jira_bugs[jira_created_date] RETURN SWITCH ( TRUE(), origin = \"IPS\" && NOT ISBLANK ( ipsDate ), ipsDate, origin = \"HSD\" && NOT ISBLANK ( hsdDate ), hsdDate, NOT ISBLANK ( jiraDate ), jiraDate, BLANK() )",
+        "Description":null,
+        "FormatString":null,
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"bug_created_quarter",
+        "DAX":"VAR d = ips_jira_bugs[bug_created_date] RETURN IF ( ISBLANK ( d ), BLANK(), \"Q\" & FORMAT ( d, \"Q\" ) )",
+        "Description":null,
+        "FormatString":null,
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"CFE Team",
+        "DAX":"VAR _reporter = UPPER ( TRIM ( COALESCE ( ips_jira_bugs[reporter], \"\" ) ) ) VAR _assignee = UPPER ( TRIM ( COALESCE ( ips_jira_bugs[jira_assignee], \"\" ) ) ) VAR _wifiCfe = _reporter IN { \"BRENTON WU\", \"JONATHAN TSAO\", \"KJ FANG\", \"ZHIWEI HE\", \"FRANK LEE\", \"FRANK YANG\", \"NICKY CHEN\", \"CHARLES CHU\", \"ZHIQIANG CAI\", \"TIMDAWAY LAI\", \"ZHANYING GAO\", \"JACKX LEE\", \"LYDIAX CHIEN\", \"JOHNSONX SU\", \"XIHAOX YANG\", \"HENRYX SU\" } || _assignee IN { \"BRENTON WU\", \"JONATHAN TSAO\", \"KJ FANG\", \"ZHIWEI HE\", \"FRANK LEE\", \"FRANK YANG\", \"NICKY CHEN\", \"CHARLES CHU\", \"ZHIQIANG CAI\", \"TIMDAWAY LAI\", \"ZHANYING GAO\", \"JACKX LEE\", \"LYDIAX CHIEN\", \"JOHNSONX SU\", \"XIHAOX YANG\", \"HENRYX SU\" } VAR _cieCfe = _reporter IN { \"SAM HSU\" } || _assignee IN { \"SAM HSU\" } VAR _btCfe = _reporter IN { \"BINGYUE SUN\", \"BING CHANG\", \"LEAWEIX CHEN\", \"LEO CHIANG\", \"STEVEN1 CHEN\", \"WESLEY KUO\", \"TONYX YEH\", \"JUAN ZOU\", \"MATT CHEN\", \"YU-WEI CHEN\" } || _assignee IN { \"BINGYUE SUN\", \"BING CHANG\", \"LEAWEIX CHEN\", \"LEO CHIANG\", \"STEVEN1 CHEN\", \"WESLEY KUO\", \"TONYX YEH\", \"JUAN ZOU\", \"MATT CHEN\", \"YU-WEI CHEN\" } RETURN SWITCH ( TRUE(), _wifiCfe, \"WiFi CFE\", _cieCfe, \"CIE CFE\", _btCfe, \"BT CFE\", \"Other\" )",
+        "Description":null,
+        "FormatString":null,
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"bug_status_custom",
+        "DAX":"VAR _jira = LOWER ( TRIM ( COALESCE ( ips_jira_bugs[jira_status], \"\" ) ) ) VAR _ipsMain = LOWER ( TRIM ( COALESCE ( ips_jira_bugs[ips_status], \"\" ) ) ) VAR _ipsSub = LOWER ( TRIM ( COALESCE ( ips_jira_bugs[ips_sub_status], \"\" ) ) ) VAR _hsd = LOWER ( TRIM ( COALESCE ( ips_jira_bugs[hsd_status_reason], \"\" ) ) ) VAR _jiraIsClosed = _jira = \"closed\" VAR _jiraIsOpen = _jira IN { \"open\", \"in progress\", \"pending\", \"verify\", \"implemented\" } VAR _ipsIsClosed = _ipsMain = \"closed\" || _ipsSub = \"closed\" || _ipsSub = \"close-pending\" || _ipsSub = \"close pending\" || _ipsSub = \"close_pending\" VAR _hsdIsClosed = _hsd IN { \"closed\", \"complete\", \"implemented\", \"rejected\" } VAR _ipsIsOpenish = _ipsMain IN { \"open\", \"investigating\", \"na\" } || _ipsSub IN { \"open\", \"investigating\", \"na\" } VAR _hsdIsOpenish = _hsd IN { \"open\", \"investigating\", \"na\" } RETURN SWITCH ( TRUE(), _jiraIsClosed, \"closed\", _ipsIsClosed || _hsdIsClosed, \"closed\", _jiraIsOpen, \"open\", _ipsIsOpenish || _hsdIsOpenish, \"open\", \"closed\" )",
+        "Description":null,
+        "FormatString":null,
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"jira_good_bug_ratio",
+        "DAX":"     DIVIDE(         COUNTROWS(             FILTER(                 ips_jira_bugs,                 ips_jira_bugs[jira_state_reason] IN {\"Fixed\", \"Product Change\", \"3rd party\", \"Workaround\", \"Duplicate Root Cause\", \"Unknown Fix\"} &&                 ips_jira_bugs[jira_team] IN {\"cae\"} &&                 ips_jira_bugs[jira_found_by] IN {\"customer found\"} &&                 ips_jira_bugs[bug_status_custom] IN {\"Closed\"}             )         ),         COUNTROWS(             FILTER(                 ips_jira_bugs,                 ips_jira_bugs[bug_status_custom] IN {\"Closed\"} &&                 ips_jira_bugs[jira_team] IN {\"cae\"} &&                 ips_jira_bugs[jira_found_by] IN {\"customer found\"}             )         ),         0     ) ",
+        "Description":null,
+        "FormatString":"0.0%;-0.0%;0.0%",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"total_num_of_ips_where_Jira_already_closed",
+        "DAX":"COUNTROWS(     FILTER(         ips_jira_bugs,         (ips_jira_bugs[jira_status] = \"closed\" || ips_jira_bugs[jira_status] = \"implemented\") &&         ips_jira_bugs[ips_sub_status] <> \"pending close\"     ) ) \/\/count IPS where JIRA is already closed or implemented",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"total_num_of_stale_ips",
+        "DAX":" COALESCE (     CALCULATE (         [num_of_not_promoted_ips],         (             ips_jira_bugs[ips_last_modified_days] > 21                 || ips_jira_bugs[ips_open_days] > 30         ),         LOWER ( TRIM ( ips_jira_bugs[ips_sub_status] ) ) <> \"close-pending\"     ),     0 ) ",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"total_issue_count",
+        "DAX":" [total_num_of_jira] + [num_of_not_promoted_ips] + [num_of_not_promoted_hsd]",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"Issues Created in Period",
+        "DAX":" CALCULATE (     COUNTROWS ( 'ips_jira_bugs' ),     -- Explicitly activate the relationship that should be active by default     USERELATIONSHIP ( DateTable[Date], 'ips_jira_bugs'[bug_created_date] ) )",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"Issues Closed in Period",
+        "DAX":" VAR CurrentDates = VALUES( DateTable[Date] ) RETURN CALCULATE (     COUNTROWS ( 'ips_jira_bugs' ),     ALL ( DateTable ),     KEEPFILTERS( CurrentDates ),     USERELATIONSHIP ( DateTable[Date], 'ips_jira_bugs'[bug_closed_date] ) )",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"bug_statistics",
+        "DAX":" ADDCOLUMNS (     month_list,     \"jira_wifi_critical_bug_count\",         CALCULATE (             COUNTROWS(ips_jira_bugs),             FILTER (                 ips_jira_bugs,                 ips_jira_bugs[jira_id] <> \"NA\" &&                                               \/\/ this is a real JIRA                 ips_jira_bugs[bug_project] = \"WIFI\" &&                                          \/\/ WIFI                 ips_jira_bugs[jira_exposure] IN {\"1-Critical\"} &&                               \/\/ critical                 ips_jira_bugs[jira_created_date] <= EDATE(month_list[round_month_date], 1)  &&  \/\/ craeted during or before next month (this month + 1)                 ips_jira_bugs[customer_closed_date] >= month_list[round_month_date]             \/\/ closed during or after this month             )         ),     \"jira_wifi_high_med_bug_count\",         CALCULATE (             COUNTROWS(ips_jira_bugs),             FILTER (                 ips_jira_bugs,                 ips_jira_bugs[jira_id] <> \"NA\" &&                 ips_jira_bugs[bug_project] = \"WIFI\" &&                 ips_jira_bugs[jira_exposure] IN {\"2-High\", \"3-Medium\"} &&                 ips_jira_bugs[jira_created_date] <= EDATE(month_list[round_month_date], 1)  &&                 ips_jira_bugs[customer_closed_date] >= month_list[round_month_date]             )         ),     \"jira_bt_critical_bug_count\",         CALCULATE (             COUNTROWS(ips_jira_bugs),             FILTER (                 ips_jira_bugs,                 ips_jira_bugs[jira_id] <> \"NA\" &&                 ips_jira_bugs[bug_project] = \"BT\" &&                 ips_jira_bugs[jira_exposure] IN {\"1-Critical\"} &&                 ips_jira_bugs[jira_created_date] <= EDATE(month_list[round_month_date], 1)  &&                 ips_jira_bugs[customer_closed_date] >= month_list[round_month_date]             )         ),     \"jira_bt_high_med_bug_count\",         CALCULATE (             COUNTROWS(ips_jira_bugs),             FILTER (                 ips_jira_bugs,                 ips_jira_bugs[jira_id] <> \"NA\" &&                 ips_jira_bugs[bug_project] = \"BT\" &&                 ips_jira_bugs[jira_exposure] IN {\"2-High\", \"3-Medium\"} &&                 ips_jira_bugs[jira_created_date] <= EDATE(month_list[round_month_date], 1)  &&                 ips_jira_bugs[customer_closed_date] >= month_list[round_month_date]             )         ),     \"jira_tools_critical_bug_count\",         CALCULATE (             COUNTROWS(ips_jira_bugs),             FILTER (                 ips_jira_bugs,                 ips_jira_bugs[jira_id] <> \"NA\" &&                 ips_jira_bugs[bug_project] IN {\"WOT\", \"DBGT\"} &&                 ips_jira_bugs[jira_exposure] IN {\"1-Critical\"} &&                 ips_jira_bugs[jira_created_date] <= EDATE(month_list[round_month_date], 1)  &&                 ips_jira_bugs[customer_closed_date] >= month_list[round_month_date]             )         ),     \"jira_tools_high_med_bug_count\",         CALCULATE (             COUNTROWS(ips_jira_bugs),             FILTER (                 ips_jira_bugs,                 ips_jira_bugs[jira_id] <> \"NA\" &&                 ips_jira_bugs[bug_project] IN {\"WOT\", \"DBGT\"} &&                 ips_jira_bugs[jira_exposure] IN {\"2-High\", \"3-Medium\"} &&                 ips_jira_bugs[jira_created_date] <= EDATE(month_list[round_month_date], 1)  &&                 ips_jira_bugs[customer_closed_date] >= month_list[round_month_date]             )         ),     \"ips_wifi_bug_count\",         CALCULATE (             COUNTROWS(ips_jira_bugs),             FILTER (                 ips_jira_bugs,                 ips_jira_bugs[ips_case_number] > 0 &&                                           \/\/ this is a real IPS                 ips_jira_bugs[bug_project] = \"WIFI\" &&                                          \/\/ WIFI                 ips_jira_bugs[reporter] <> \"NA\" &&                                              \/\/ bug was reaslly assigned on someone                 ips_jira_bugs[ips_created_date] <= EDATE(month_list[round_month_date], 1)  &&   \/\/ craeted during or before next month (this month + 1)                 ips_jira_bugs[ips_closed_date] >= month_list[round_month_date]                  \/\/ closed during or after this month             )         ),     \"ips_bt_bug_count\",         CALCULATE (             COUNTROWS(ips_jira_bugs),             FILTER (                 ips_jira_bugs,                 ips_jira_bugs[ips_case_number] > 0 &&                 ips_jira_bugs[bug_project] = \"BT\" &&                 ips_jira_bugs[reporter] <> \"NA\" &&                 ips_jira_bugs[ips_created_date] <= EDATE(month_list[round_month_date], 1)  &&                 ips_jira_bugs[ips_closed_date] >= month_list[round_month_date]             )         ),     \"ips_tools_bug_count\",         CALCULATE (             COUNTROWS(ips_jira_bugs),             FILTER (                 ips_jira_bugs,                 ips_jira_bugs[ips_case_number] > 0 &&                 ips_jira_bugs[bug_project] IN {\"WOT\", \"DBGT\"} &&                 ips_jira_bugs[reporter] <> \"NA\" &&                 ips_jira_bugs[ips_created_date] <= EDATE(month_list[round_month_date], 1)  &&                 ips_jira_bugs[ips_closed_date] >= month_list[round_month_date]             )         ) )",
+        "Description":null,
+        "FormatString":null,
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"Bug_num_of_closed_by_SW_Fix",
+        "DAX":"countrows(FILTER(ips_jira_bugs,ips_jira_bugs[clo] IN {\"Verify\"})) \/\/bug status custom is closed, verify, implemented",
+        "Description":null,
+        "FormatString":null,
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"Bug_num_issue_closed_as_fixed",
+        "DAX":"           COUNTROWS(             FILTER(                 ips_jira_bugs,                 ips_jira_bugs[jira_state_reason] IN {\"Fixed\", \"Product Change\", \"3rd party\", \"Workaround\", \"Duplicate Root Cause\", \"Unknown Fix\"} &&                 ips_jira_bugs[jira_team] IN {\"cae\"} &&                 ips_jira_bugs[jira_found_by] IN {\"customer found\"} &&                 ips_jira_bugs[bug_status_custom] IN {\"Closed\"}             )         ) ",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"num_of_not_promoted_hsd",
+        "DAX":" VAR Result = [total_num_of_hsd] - [num_of_promoted_hsd] RETURN COALESCE ( Result, 0 )",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"total_num_of_hsd",
+        "DAX":" VAR Result =     CALCULATE(         DISTINCTCOUNT ( ips_jira_bugs[hsd_id] ),         KEEPFILTERS(             FILTER(                 ips_jira_bugs,                 NOT ISBLANK ( ips_jira_bugs[hsd_id] ) &&                 TRIM ( ips_jira_bugs[hsd_id] ) <> \"\" &&                 ips_jira_bugs[hsd_id] <> \"NA\"             )         )     ) RETURN COALESCE ( Result, 0 )",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"num_of_promoted_hsd",
+        "DAX":" VAR Result =     COUNTROWS (         FILTER (             ips_jira_bugs,             VAR hsd = TRIM ( ips_jira_bugs[hsd_promoted_id] )             RETURN                 hsd <> \"NA\"                 && hsd <> \"\"                 && NOT ISBLANK ( hsd )         )     ) RETURN COALESCE ( Result, 0 )",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"total_num_of_unpromoted_hsd",
+        "DAX":" COALESCE (     CALCULATE (         DISTINCTCOUNT ( ips_jira_bugs[hsd_id] ),          -- HSD rows only         FILTER (             ips_jira_bugs,             VAR h = UPPER ( TRIM ( COALESCE ( ips_jira_bugs[hsd_id], \"\" ) ) )             RETURN h <> \"\" && h <> \"NA\"         ),          -- Unpromoted: hsd_promoted_id blank or NA         FILTER (             ips_jira_bugs,             VAR p = UPPER ( TRIM ( COALESCE ( ips_jira_bugs[hsd_promoted_id], \"\" ) ) )             RETURN p = \"\" || p = \"NA\"         )     ),     0 )",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"total_num_of_stale_hsd",
+        "DAX":" COALESCE (     CALCULATE (         [num_of_not_promoted_hsd],         FILTER (             ips_jira_bugs,             DATEDIFF ( ips_jira_bugs[hsd_submitted_date], TODAY (), DAY ) > 30         )     ),     0 )",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"Row_No",
+        "DAX":" SWITCH(     TRUE(),     -- \u5982\u679c\u76ee\u524d\u662f\u5728\u300c\u7b2c 1 \u500b\u5c0f\u8868\u300d(IPS \u8868) \u7684\u660e\u7d30\u884c     ISINSCOPE(ips_jira_bugs[ips_case_number]),     ROWNUMBER(         ALLSELECTED(ips_jira_bugs),          ORDERBY(ips_jira_bugs[ips_case_number], ASC)     ),          -- \u5982\u679c\u76ee\u524d\u662f\u5728\u300c\u7b2c 2 \u500b\u5c0f\u8868\u300d(Jira \u8868) \u7684\u660e\u7d30\u884c     ISINSCOPE(ips_jira_bugs[jira_id]),     ROWNUMBER(         ALLSELECTED(ips_jira_bugs),          ORDERBY(ips_jira_bugs[jira_id], ASC)     ),          -- \u5982\u679c\u76ee\u524d\u662f\u5728\u300c\u7b2c 3 \u500b\u5c0f\u8868\u300d(HSD \u8868) \u7684\u660e\u7d30\u884c     ISINSCOPE(ips_jira_bugs[hsd_id]),     ROWNUMBER(         ALLSELECTED(ips_jira_bugs),          ORDERBY(ips_jira_bugs[hsd_id], ASC)     ),          -- \u5982\u679c\u662f\u5728\u6700\u5e95\u4e0b\u7684\u300c\u7e3d\u8a08(Total)\u300d\u5217\uff0c\u5247\u4fdd\u6301\u7a7a\u767d\u4e0d\u986f\u793a\u6578\u5b57     BLANK() )",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"total_num_of_jira_all_status",
+        "DAX":" \/\/ Count all Jira keys regardless of IPS\/Jira status. \/\/ Use this as the base measure, then slice by date\/status in visuals. VAR _keys =     SELECTCOLUMNS (         ips_jira_bugs,         \"jira_key\",             VAR _jira_id = TRIM ( COALESCE ( ips_jira_bugs[jira_id], \"\" ) )             VAR _ips_jira_id = TRIM ( COALESCE ( ips_jira_bugs[ips_jira_id], \"\" ) )             RETURN                 IF (                     _jira_id <> \"\" && UPPER ( _jira_id ) <> \"NA\",                     _jira_id,                     IF (                         _ips_jira_id <> \"\" && UPPER ( _ips_jira_id ) <> \"NA\",                         _ips_jira_id,                         BLANK ()                     )                 )     ) VAR _valid =     FILTER ( _keys, NOT ISBLANK ( [jira_key] ) ) RETURN COALESCE ( COUNTROWS ( DISTINCT ( _valid ) ), 0 )",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    },
+    {
+        "Table":"ips_jira_bugs",
+        "Measure":"total_num_of_jira_active_only",
+        "DAX":" \/\/ Active-only Jira count: excludes rows where IPS is closed \/ close-pending \/ pending-closed. \/\/ Keep this measure when you want old offload-style logic. VAR _keys =     SELECTCOLUMNS (         FILTER (             ips_jira_bugs,             NOT (                 LOWER ( TRIM ( COALESCE ( ips_jira_bugs[ips_sub_status], \"\" ) ) )                     IN { \"close-pending\", \"pending-closed\" }             )             && LOWER ( TRIM ( COALESCE ( ips_jira_bugs[ips_status], \"\" ) ) ) <> \"closed\"         ),         \"jira_key\",             VAR _jira_id = TRIM ( COALESCE ( ips_jira_bugs[jira_id], \"\" ) )             VAR _ips_jira_id = TRIM ( COALESCE ( ips_jira_bugs[ips_jira_id], \"\" ) )             RETURN                 IF (                     _jira_id <> \"\" && UPPER ( _jira_id ) <> \"NA\",                     _jira_id,                     IF (                         _ips_jira_id <> \"\" && UPPER ( _ips_jira_id ) <> \"NA\",                         _ips_jira_id,                         BLANK ()                     )                 )     ) VAR _valid =     FILTER ( _keys, NOT ISBLANK ( [jira_key] ) ) RETURN COALESCE ( COUNTROWS ( DISTINCT ( _valid ) ), 0 )",
+        "Description":null,
+        "FormatString":"0",
+        "DisplayFolder":null
+    }
+]

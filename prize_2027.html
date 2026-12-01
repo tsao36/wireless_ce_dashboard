@@ -121,10 +121,21 @@
     }
     .hero-copy {
       max-width: 590px;
-      margin: 22px 0 26px;
+      margin: 22px 0 16px;
       color: rgba(255, 255, 255, .88);
       font-size: clamp(16px, 2vw, 20px);
       line-height: 1.55;
+    }
+    .update-note {
+      max-width: 590px;
+      margin: 0 0 26px;
+      padding: 11px 13px;
+      border-left: 3px solid #f5cb57;
+      color: #fff5d5;
+      background: rgba(214, 166, 45, .16);
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1.45;
     }
     .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; }
     .gallery-section { padding: clamp(38px, 6vw, 78px) clamp(18px, 5vw, 70px) 84px; }
@@ -143,6 +154,16 @@
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 14px;
+    }
+    .gallery-empty {
+      grid-column: 1 / -1;
+      padding: 44px 20px;
+      border: 1px dashed rgba(21, 21, 21, .3);
+      color: #5e5547;
+      background: rgba(255, 255, 255, .35);
+      text-align: center;
+      font-size: 15px;
+      line-height: 1.6;
     }
     .prize {
       position: relative;
@@ -216,11 +237,11 @@
     @keyframes hero-in { from { opacity: .35; transform: scale(1.04); } to { opacity: .76; transform: scale(1); } }
     @media (max-width: 860px) { .gallery { grid-template-columns: repeat(3, minmax(0, 1fr)); } .hero { min-height: 620px; } }
     @media (max-width: 600px) {
-      .topbar { align-items: center; gap: 8px; padding-inline: 14px; }
-      .brand { font-size: 14px; }
-      .actions { gap: 6px; }
-      .button { padding: 8px 9px; font-size: 11px; }
-      .album-button { max-width: 122px; text-align: center; }
+      .topbar { align-items: center; flex-wrap: wrap; gap: 8px; padding-inline: 14px; }
+      .brand { width: 100%; font-size: 14px; }
+      .actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; gap: 6px; }
+      .button { min-width: 0; padding: 8px 6px; font-size: 10px; text-align: center; }
+      .album-button { max-width: none; text-align: center; }
       .hero { min-height: 560px; }
       .hero::after { background: linear-gradient(0deg, rgba(8, 8, 8, .92), rgba(8, 8, 8, .22)); }
       .hero-content { width: 100%; max-width: 100%; padding-top: 220px; padding-inline: 22px; }
@@ -239,7 +260,8 @@
     <a class="brand" href="index.html">Wireless CE Team</a>
     <nav class="actions" aria-label="Prize page navigation">
       <a class="button" href="index.html">Dashboard</a>
-      <a class="button album-button" href="https://photos.app.goo.gl/nGhPx6gMRjqmHste7" target="_blank" rel="noopener noreferrer">Open Google Photos</a>
+      <button class="button" id="refresh-photos" type="button">Refresh photos</button>
+      <a class="button album-button" href="https://photos.app.goo.gl/nGhPx6gMRjqmHste7" target="_blank" rel="noopener noreferrer">Google Photos</a>
     </nav>
   </header>
   <main>
@@ -249,6 +271,7 @@
         <span class="eyebrow">Wireless CE year-end party</span>
         <h1 id="page-title">2027 PRIZE</h1>
         <p class="hero-copy">A first look at this year's 2027 一番賞 prize lineup. Open any photo for a closer view, then pick a favorite before the party.</p>
+        <p class="update-note">More prizes will be added. The team will receive an email whenever new photos appear in the Google Photos album.</p>
         <div class="hero-actions">
           <a class="button album-button" href="#gallery">View prize gallery</a>
           <a class="button" href="https://photos.app.goo.gl/nGhPx6gMRjqmHste7" target="_blank" rel="noopener noreferrer">View full album</a>
@@ -273,7 +296,7 @@
   </dialog>
   <script>
     const albumUrl = 'https://photos.app.goo.gl/nGhPx6gMRjqmHste7';
-    const imageUrls = [
+    let imageUrls = [
       'https://lh3.googleusercontent.com/pw/AP1GczPHLCnQR9MhH8t48hcNjGkQGZ0zuhAz5U1cl1Hkexznt7fqKZUwQxSkqJDcEpuFaa7-Fb180KL5RUFHddzG3z1tiOtOHPQ952vjeRCXpB3u66tIcuCo=w900-h1125-p-k-no',
       'https://lh3.googleusercontent.com/pw/AP1GczMIiYWte7rTgh37gLi-Y01yIIrGhr39TQJFEaxfVHnKqd4SGwpFBXMxVDu3tCSMW5X9aCHmJn4al_bjueNGLx6GSkHpqPg9lcwdMPcJri8ZseTpxZtD=w720-h960-no',
       'https://lh3.googleusercontent.com/pw/AP1GczPthP7XX05q7XwyHzmOcZwbi0jZ5D-BKVBiq6LHRybTHnBAFOb9jvHtA-ulsd3ji4UIdYGkLIijIHXsaNEXz0wkVx1HpU1o2Jg94l7z5R5kN9iQeRR1=w720-h960-no',
@@ -307,13 +330,65 @@
     const lightbox = document.querySelector('#lightbox');
     const lightboxImage = document.querySelector('#lightbox-image');
     const lightboxCaption = document.querySelector('#lightbox-caption');
-    document.querySelector('#hero-image').src = imageUrls[0];
-    document.querySelector('#photo-count').textContent = `${imageUrls.length} prize photos`;
-    gallery.innerHTML = imageUrls.map((url, index) => `
-      <button class="prize" type="button" data-index="${index}" aria-label="Open prize photo ${index + 1}" style="animation-delay:${Math.min(index * 35, 500)}ms">
-        <img src="${url}" alt="2027 prize ${index + 1}" loading="${index < 8 ? 'eager' : 'lazy'}" referrerpolicy="no-referrer">
-        <span class="prize-label"><span>Prize ${String(index + 1).padStart(2, '0')}</span><span>View</span></span>
-      </button>`).join('');
+    const heroImage = document.querySelector('#hero-image');
+    const photoCount = document.querySelector('#photo-count');
+    const refreshButton = document.querySelector('#refresh-photos');
+    let renderedSignature = '';
+
+    function renderGallery(urls) {
+      const signature = JSON.stringify(urls);
+      if (signature === renderedSignature) return;
+      renderedSignature = signature;
+      imageUrls = urls;
+      photoCount.textContent = imageUrls.length
+        ? `${imageUrls.length} prize photo${imageUrls.length === 1 ? '' : 's'}`
+        : 'No prize photos yet';
+      heroImage.hidden = imageUrls.length === 0;
+      if (imageUrls.length) heroImage.src = imageUrls[0];
+      gallery.innerHTML = imageUrls.length ? imageUrls.map((url, index) => `
+        <button class="prize" type="button" data-index="${index}" aria-label="Open prize photo ${index + 1}" style="animation-delay:${Math.min(index * 35, 500)}ms">
+          <img src="${url}" alt="2027 prize ${index + 1}" loading="${index < 8 ? 'eager' : 'lazy'}" referrerpolicy="no-referrer">
+          <span class="prize-label"><span>Prize ${String(index + 1).padStart(2, '0')}</span><span>View</span></span>
+        </button>`).join('')
+        : '<div class="gallery-empty">No photos have been uploaded yet. This gallery will refresh automatically when the first prize photo is added.</div>';
+    }
+
+    async function refreshPrizePhotos() {
+      if (window.location.protocol === 'file:') return;
+      try {
+        const response = await fetch('/api/prize-photos', { cache: 'no-store' });
+        if (!response.ok) throw new Error(`Photo refresh failed (${response.status})`);
+        const payload = await response.json();
+        renderGallery(Array.isArray(payload.image_urls) ? payload.image_urls : []);
+      } catch (error) {
+        console.warn('Prize photo refresh unavailable:', error);
+      }
+    }
+
+    if (window.location.protocol === 'file:') refreshButton.hidden = true;
+    refreshButton.addEventListener('click', async () => {
+      refreshButton.disabled = true;
+      const originalLabel = refreshButton.textContent;
+      refreshButton.textContent = 'Refreshing...';
+      try {
+        const response = await fetch('/api/prize-refresh', { method: 'POST', cache: 'no-store' });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(payload.message || `Refresh failed (${response.status})`);
+        renderGallery(Array.isArray(payload.image_urls) ? payload.image_urls : []);
+      } catch (error) {
+        console.warn('Manual prize refresh failed:', error);
+      } finally {
+        refreshButton.textContent = originalLabel;
+        refreshButton.disabled = false;
+      }
+    });
+
+    renderGallery(imageUrls);
+    refreshPrizePhotos();
+    window.setInterval(refreshPrizePhotos, 30_000);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refreshPrizePhotos();
+    });
     gallery.addEventListener('click', event => {
       const button = event.target.closest('.prize');
       if (!button) return;

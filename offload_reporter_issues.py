@@ -463,6 +463,20 @@ def _jira_exposure_allowed_expr(columns: set[str]) -> str:
     return "LOWER(TRIM(COALESCE(jira_exposure::text, ''))) <> '4-low'"
 
 
+def _hsd_without_ips_or_jira_link_expr(columns: set[str], ips_case_valid_cond: str) -> str:
+    conditions = [_ips_without_jira_link_expr(columns)]
+    if ips_case_valid_cond and ips_case_valid_cond != "FALSE":
+        conditions.append(f"NOT COALESCE({ips_case_valid_cond}, FALSE)")
+    return " AND ".join(f"({cond})" for cond in conditions)
+
+
+def _ips_unpromoted_promo_status_expr() -> str:
+    return (
+        "COALESCE(UPPER(TRIM(ips_jira_promo_status::text)), '') "
+        "IN ('NOT YET PROMOTED', 'FAILED', 'NA', '')"
+    )
+
+
 def _get_table_columns(db: DbConnector, table: str) -> set[str]:
     schema, name = _split_table(table)
     cache_key = (schema, name)
@@ -499,6 +513,15 @@ def _status_open_condition(column: str, disallowed: Sequence[str]) -> str:
     parts = [f"POSITION('{d}' IN {cleaned_lower}) = 0" for d in disallowed]
     cond = " AND ".join(parts) if parts else "TRUE"
     return f"({cleaned} IS NULL OR ({cond}))"
+
+
+def _ips_not_closed_expr(columns: set[str]) -> str:
+    conditions = []
+    for column in ("ips_status", "ips_sub_status"):
+        if _has(columns, column):
+            normalized = f"LOWER(TRIM(COALESCE(NULLIF({column}::text, 'NA'), '')))"
+            conditions.append(f"({normalized} <> 'closed')")
+    return " AND ".join(conditions) or "TRUE"
 
 
 def _bug_status_custom_open_expr(columns: set[str]) -> str:
@@ -682,9 +705,7 @@ def _get_reporter_current_counts(
     if _has(columns, "ips_sub_status"):
         ips_sub_status_expr = "LOWER(TRIM(COALESCE(NULLIF(ips_sub_status::text, 'NA'), '')))"
 
-    not_closed_cond = "TRUE"
-    if ips_sub_status_expr:
-        not_closed_cond = f"{ips_sub_status_expr} <> 'closed'"
+    not_closed_cond = _ips_not_closed_expr(columns)
 
     ips_sub_status_expr = None
     if _has(columns, "ips_sub_status"):
@@ -705,7 +726,7 @@ def _get_reporter_current_counts(
     if _has(columns, "ips_jira_promo_status"):
         promo_status_expr = "UPPER(TRIM(ips_jira_promo_status))"
         unpromoted_ips_cond = (
-            f"{ips_case_valid_cond} AND {promo_status_expr} IN ('NOT YET PROMOTED', 'FAILED') AND {not_closed_cond}"
+            f"{ips_case_valid_cond} AND {_ips_unpromoted_promo_status_expr()} AND {not_closed_cond}"
         )
         promoted_ips_cond = f"{ips_case_valid_cond} AND {promo_status_expr} IN ('PROMOTED', 'DONE')"
     elif _has(columns, "is_ips_promoted_to_jira"):
@@ -757,6 +778,7 @@ def _get_reporter_current_counts(
         hsd_not_closed_cond = f"{hsd_status_norm} NOT IN ('closed', 'complete', 'implemented', 'rejected')"
     if _has(columns, "hsd_id"):
         hsd_presence_expr = "UPPER(TRIM(COALESCE(hsd_id::text, '')))"
+        hsd_without_ips_or_jira = _hsd_without_ips_or_jira_link_expr(columns, ips_case_valid_cond)
         if _has(columns, "hsd_owner"):
             owner_expr = "LOWER(TRIM(COALESCE(hsd_owner::text, '')))"
             reporter_expr = _reporter_norm_expr(columns)
@@ -765,7 +787,8 @@ def _get_reporter_current_counts(
             hsd_promoted_expr = "UPPER(TRIM(COALESCE(hsd_promoted_id::text, '')))"
             hsd_not_promoted_cond = (
                 f"{hsd_presence_expr} <> '' AND {hsd_presence_expr} <> 'NA' AND "
-                f"({hsd_promoted_expr} = '' OR {hsd_promoted_expr} = 'NA') AND {owner_match} AND {hsd_not_closed_cond}"
+                f"({hsd_promoted_expr} = '' OR {hsd_promoted_expr} = 'NA') AND {owner_match} AND {hsd_not_closed_cond} "
+                f"AND ({hsd_without_ips_or_jira})"
             )
             num_unpromoted_hsd = (
                 "CASE WHEN "
@@ -774,7 +797,8 @@ def _get_reporter_current_counts(
             )
         else:
             hsd_not_promoted_cond = (
-                f"{hsd_presence_expr} <> '' AND {hsd_presence_expr} <> 'NA' AND {owner_match} AND {hsd_not_closed_cond}"
+                f"{hsd_presence_expr} <> '' AND {hsd_presence_expr} <> 'NA' AND {owner_match} AND {hsd_not_closed_cond} "
+                f"AND ({hsd_without_ips_or_jira})"
             )
             num_unpromoted_hsd = (
                 "CASE WHEN "
@@ -912,6 +936,44 @@ def _get_reporter_current_counts(
                         FROM base
                     WHERE {normalized_filter}
                             AND {base_filter}
+                ),
+                effective AS (
+                        SELECT
+                            normalized.reporter,
+                            normalized.ips_case_number,
+                            normalized.jira_id,
+                            normalized.hsd_id,
+                            normalized.is_unpromoted_ips,
+                            normalized.is_jira,
+                            CASE
+                                WHEN normalized.is_unpromoted_hsd = 1
+                                 AND normalized.hsd_id IS NOT NULL
+                                 AND NOT EXISTS (
+                                     SELECT 1
+                                     FROM normalized n2
+                                     WHERE n2.hsd_id IS NOT NULL
+                                       AND UPPER(TRIM(n2.hsd_id::text)) = UPPER(TRIM(normalized.hsd_id::text))
+                                       AND (n2.ips_case_number IS NOT NULL OR n2.jira_id IS NOT NULL)
+                                 )
+                                THEN 1 ELSE 0
+                            END AS is_unpromoted_hsd,
+                            CASE
+                                WHEN normalized.is_stale_hsd = 1
+                                 AND normalized.hsd_id IS NOT NULL
+                                 AND NOT EXISTS (
+                                     SELECT 1
+                                     FROM normalized n2
+                                     WHERE n2.hsd_id IS NOT NULL
+                                       AND UPPER(TRIM(n2.hsd_id::text)) = UPPER(TRIM(normalized.hsd_id::text))
+                                       AND (n2.ips_case_number IS NOT NULL OR n2.jira_id IS NOT NULL)
+                                 )
+                                THEN 1 ELSE 0
+                            END AS is_stale_hsd,
+                            normalized.is_promoted_ips,
+                            normalized.is_close_pending,
+                            normalized.is_stale,
+                            normalized.is_stale_promoted
+                        FROM normalized
                 )
         SELECT
             reporter,
@@ -948,7 +1010,7 @@ def _get_reporter_current_counts(
                 ),
                 0
             ) AS total_current_issue_count
-        FROM normalized
+        FROM effective
         WHERE reporter IS NOT NULL
             {"AND LOWER(reporter) = ANY(" + allowed_reporters_array + ")" if allowed_reporters_array != "NULL" else ""}
         GROUP BY reporter
@@ -986,14 +1048,12 @@ def _get_reporter_current_breakdown(
     if _has(columns, "ips_sub_status"):
         ips_sub_status_expr = "LOWER(TRIM(COALESCE(NULLIF(ips_sub_status::text, 'NA'), '')))"
 
-    not_closed_cond = "TRUE"
-    if ips_sub_status_expr:
-        not_closed_cond = f"{ips_sub_status_expr} <> 'closed'"
+    not_closed_cond = _ips_not_closed_expr(columns)
 
     if _has(columns, "ips_jira_promo_status"):
         promo_status_expr = "UPPER(TRIM(ips_jira_promo_status))"
         unpromoted_ips_cond = (
-            f"{ips_case_valid_cond} AND {promo_status_expr} IN ('NOT YET PROMOTED', 'FAILED') AND {not_closed_cond}"
+            f"{ips_case_valid_cond} AND {_ips_unpromoted_promo_status_expr()} AND {not_closed_cond}"
         )
         promoted_ips_cond = f"{ips_case_valid_cond} AND {promo_status_expr} IN ('PROMOTED', 'DONE')"
     elif _has(columns, "is_ips_promoted_to_jira"):
@@ -1045,6 +1105,7 @@ def _get_reporter_current_breakdown(
         hsd_not_closed_cond = f"{hsd_status_norm} NOT IN ('closed', 'complete', 'implemented', 'rejected')"
     if _has(columns, "hsd_id"):
         hsd_presence_expr = "UPPER(TRIM(COALESCE(hsd_id::text, '')))"
+        hsd_without_ips_or_jira = _hsd_without_ips_or_jira_link_expr(columns, ips_case_valid_cond)
         if _has(columns, "hsd_owner"):
             owner_expr = "LOWER(TRIM(COALESCE(hsd_owner::text, '')))"
             reporter_expr = _reporter_norm_expr(columns)
@@ -1053,7 +1114,8 @@ def _get_reporter_current_breakdown(
             hsd_promoted_expr = "UPPER(TRIM(COALESCE(hsd_promoted_id::text, '')))"
             hsd_not_promoted_cond = (
                 f"{hsd_presence_expr} <> '' AND {hsd_presence_expr} <> 'NA' AND "
-                f"({hsd_promoted_expr} = '' OR {hsd_promoted_expr} = 'NA') AND {owner_match} AND {hsd_not_closed_cond}"
+                f"({hsd_promoted_expr} = '' OR {hsd_promoted_expr} = 'NA') AND {owner_match} AND {hsd_not_closed_cond} "
+                f"AND ({hsd_without_ips_or_jira})"
             )
             num_unpromoted_hsd = (
                 "CASE WHEN "
@@ -1062,7 +1124,8 @@ def _get_reporter_current_breakdown(
             )
         else:
             hsd_not_promoted_cond = (
-                f"{hsd_presence_expr} <> '' AND {hsd_presence_expr} <> 'NA' AND {owner_match} AND {hsd_not_closed_cond}"
+                f"{hsd_presence_expr} <> '' AND {hsd_presence_expr} <> 'NA' AND {owner_match} AND {hsd_not_closed_cond} "
+                f"AND ({hsd_without_ips_or_jira})"
             )
             num_unpromoted_hsd = (
                 "CASE WHEN "
@@ -1194,6 +1257,44 @@ def _get_reporter_current_breakdown(
                         FROM base
                     WHERE {normalized_filter}
                             AND {base_filter}
+                ),
+                effective AS (
+                        SELECT
+                            normalized.reporter,
+                            normalized.ips_case_number,
+                            normalized.jira_id,
+                            normalized.hsd_id,
+                            normalized.is_unpromoted_ips,
+                            normalized.is_jira,
+                            CASE
+                                WHEN normalized.is_unpromoted_hsd = 1
+                                 AND normalized.hsd_id IS NOT NULL
+                                 AND NOT EXISTS (
+                                     SELECT 1
+                                     FROM normalized n2
+                                     WHERE n2.hsd_id IS NOT NULL
+                                       AND UPPER(TRIM(n2.hsd_id::text)) = UPPER(TRIM(normalized.hsd_id::text))
+                                       AND (n2.ips_case_number IS NOT NULL OR n2.jira_id IS NOT NULL)
+                                 )
+                                THEN 1 ELSE 0
+                            END AS is_unpromoted_hsd,
+                            CASE
+                                WHEN normalized.is_stale_hsd = 1
+                                 AND normalized.hsd_id IS NOT NULL
+                                 AND NOT EXISTS (
+                                     SELECT 1
+                                     FROM normalized n2
+                                     WHERE n2.hsd_id IS NOT NULL
+                                       AND UPPER(TRIM(n2.hsd_id::text)) = UPPER(TRIM(normalized.hsd_id::text))
+                                       AND (n2.ips_case_number IS NOT NULL OR n2.jira_id IS NOT NULL)
+                                 )
+                                THEN 1 ELSE 0
+                            END AS is_stale_hsd,
+                            normalized.is_promoted_ips,
+                            normalized.is_close_pending,
+                            normalized.is_stale,
+                            normalized.is_stale_promoted
+                        FROM normalized
                 )
         SELECT
             reporter,
@@ -1230,7 +1331,7 @@ def _get_reporter_current_breakdown(
                 ),
                 0
             ) AS total_current_issue_count
-        FROM normalized
+        FROM effective
         WHERE reporter IS NOT NULL
         {"AND LOWER(reporter) = ANY(" + allowed_reporters_array + ")" if allowed_reporters_array != "NULL" else ""}
         GROUP BY reporter
@@ -1263,14 +1364,12 @@ def _debug_reporter_issue_lists(
     if _has(columns, "ips_sub_status"):
         ips_sub_status_expr = "LOWER(TRIM(COALESCE(NULLIF(ips_sub_status::text, 'NA'), '')))"
 
-    not_closed_cond = "TRUE"
-    if ips_sub_status_expr:
-        not_closed_cond = f"{ips_sub_status_expr} <> 'closed'"
+    not_closed_cond = _ips_not_closed_expr(columns)
 
     if _has(columns, "ips_jira_promo_status"):
         promo_status_expr = "UPPER(TRIM(ips_jira_promo_status))"
         unpromoted_ips_cond = (
-            f"{ips_case_valid_cond} AND {promo_status_expr} IN ('NOT YET PROMOTED', 'FAILED') AND {not_closed_cond}"
+            f"{ips_case_valid_cond} AND {_ips_unpromoted_promo_status_expr()} AND {not_closed_cond}"
         )
     elif _has(columns, "is_ips_promoted_to_jira"):
         unpromoted_ips_cond = f"{ips_case_valid_cond} AND NOT is_ips_promoted_to_jira AND {not_closed_cond}"
@@ -1535,14 +1634,12 @@ def _debug_case_details(db: DbConnector, table: str, case_number: str, *, includ
     if _has(columns, "ips_sub_status"):
         ips_sub_status_expr = "LOWER(TRIM(COALESCE(NULLIF(ips_sub_status::text, 'NA'), ''))" + ")"  # normalize sub-status (3)
 
-    not_closed_cond = "TRUE"
-    if ips_sub_status_expr:
-        not_closed_cond = f"{ips_sub_status_expr} <> 'closed'"
+    not_closed_cond = _ips_not_closed_expr(columns)
 
     if _has(columns, "ips_jira_promo_status"):
         promo_status_expr = "UPPER(TRIM(ips_jira_promo_status))"
         unpromoted_ips_cond = (
-            f"{ips_case_valid_cond} AND {promo_status_expr} IN ('NOT YET PROMOTED', 'FAILED') AND {not_closed_cond}"
+            f"{ips_case_valid_cond} AND {_ips_unpromoted_promo_status_expr()} AND {not_closed_cond}"
         )
         promoted_ips_cond = f"{ips_case_valid_cond} AND {promo_status_expr} IN ('PROMOTED', 'DONE')"
     elif _has(columns, "is_ips_promoted_to_jira"):
@@ -2229,14 +2326,12 @@ def _get_unpromoted_ips_rows_for_weighting(
     if _has(columns, "ips_sub_status"):
         ips_sub_status_expr = "LOWER(TRIM(COALESCE(NULLIF(ips_sub_status::text, 'NA'), '')))"
 
-    not_closed_cond = "TRUE"
-    if ips_sub_status_expr:
-        not_closed_cond = f"{ips_sub_status_expr} <> 'closed'"
+    not_closed_cond = _ips_not_closed_expr(columns)
 
     if _has(columns, "ips_jira_promo_status"):
         promo_status_expr = "UPPER(TRIM(ips_jira_promo_status))"
         unpromoted_ips_cond = (
-            f"{ips_case_valid_cond} AND {promo_status_expr} IN ('NOT YET PROMOTED', 'FAILED') AND {not_closed_cond}"
+            f"{ips_case_valid_cond} AND {_ips_unpromoted_promo_status_expr()} AND {not_closed_cond}"
         )
     elif _has(columns, "is_ips_promoted_to_jira"):
         unpromoted_ips_cond = f"{ips_case_valid_cond} AND NOT is_ips_promoted_to_jira AND {not_closed_cond}"
@@ -2265,6 +2360,7 @@ def _get_unpromoted_ips_rows_for_weighting(
     hsd_id_expr = "NULL"
     if _has(columns, "hsd_id"):
         hsd_id_expr = "NULLIF(NULLIF(TRIM(hsd_id::text), ''), 'NA')"
+        hsd_without_ips_or_jira = _hsd_without_ips_or_jira_link_expr(columns, ips_case_valid_cond)
         owner_match = "TRUE"
         if _has(columns, "hsd_owner"):
             owner_expr = "LOWER(TRIM(COALESCE(hsd_owner::text, '')))"
@@ -2274,10 +2370,13 @@ def _get_unpromoted_ips_rows_for_weighting(
             promoted_expr = "UPPER(TRIM(COALESCE(hsd_promoted_id::text, '')))"
             hsd_not_promoted_cond = (
                 f"{hsd_id_expr} IS NOT NULL AND ({promoted_expr} = '' OR {promoted_expr} = 'NA') "
-                f"AND {owner_match} AND {hsd_not_closed_cond}"
+                f"AND {owner_match} AND {hsd_not_closed_cond} AND ({hsd_without_ips_or_jira})"
             )
         else:
-            hsd_not_promoted_cond = f"{hsd_id_expr} IS NOT NULL AND {owner_match} AND {hsd_not_closed_cond}"
+            hsd_not_promoted_cond = (
+                f"{hsd_id_expr} IS NOT NULL AND {owner_match} AND {hsd_not_closed_cond} "
+                f"AND ({hsd_without_ips_or_jira})"
+            )
         num_unpromoted_hsd = f"CASE WHEN {hsd_not_promoted_cond} THEN 1 ELSE 0 END"
         if _has(columns, "hsd_submitted_date"):
             num_stale_hsd = (
@@ -2451,6 +2550,13 @@ def _get_unpromoted_ips_rows_for_weighting(
           AND hsd_id IS NOT NULL
           AND is_unpromoted_hsd = 1
           AND is_stale_hsd = 0
+          AND NOT EXISTS (
+              SELECT 1
+              FROM normalized n2
+              WHERE n2.hsd_id IS NOT NULL
+                AND UPPER(TRIM(n2.hsd_id::text)) = UPPER(TRIM(normalized.hsd_id::text))
+                AND (n2.ips_case_number IS NOT NULL OR n2.jira_id IS NOT NULL)
+          )
           {"AND LOWER(reporter) = ANY(" + allowed_reporters_array + ")" if allowed_reporters_array != "NULL" else ""}
         GROUP BY reporter, hsd_id
     """

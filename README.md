@@ -53,6 +53,65 @@ Ensure `.env` contains valid DB and Graph API credentials:
 - `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `GRAPH_CLIENT_SECRET`, `GRAPH_SENDER_UPN`
 
 The Jira Cloud base URL defaults to `https://jira.idoc.intel.com`. For example, the issue `WIFI-335395` opens at `https://jira.idoc.intel.com/browse/WIFI-335395`. Set `JIRA_CLOUD_SERVER` to override the base URL; use only the host/base path, without `/browse/<issue-key>`. The retired Data Center host is not used. Existing connector credentials are still read from `JIRA_USER` and `JIRA_PASSWORD`. Confirm the required Cloud authentication procedure with the internal Jira automation runbook before configuring those credentials.
+
+### Issue Category Shadow Comparison
+The category review page can run the checklist-based case reader alongside ML, the hybrid router, and both LLM predictors. It is disabled by default because it sends internal IPS comments to the configured LLM and makes one additional request per issue. After approving that processing, set `CASE_READER_ENABLED=1` in `.env`; `CASE_READER_MODEL` optionally selects a model and otherwise uses the primary configured LLM. The shadow never affects weighted loading or hybrid routing. Checklist outcomes without a direct dashboard-category equivalent are shown but excluded from its accuracy denominator. This adapter currently fetches case comments and IPS description/environment details; attachment metadata and image descriptions are not collected.
+
+### 3. Category Review Reminder Email (SMTP)
+`category_review_reminder.py` emails each engineer their current-year IPS issues that still need a category review, with a link to `category_prediction.html?reviewer=<name>`. SMTP settings are read from `.env` in the project root, so no credentials are needed on the command line, in Task Scheduler, or in deployment scripts.
+
+> **`.env` contains real credentials and must never be committed to Git.** It is listed in `.gitignore` and hidden from IIS in `web.config`. Only `.env.example` (placeholder values) is tracked.
+
+**Set up on the server:**
+1. Copy `.env.example` to `.env` in the project root (or add the SMTP lines below to the existing `.env`) and fill in the relay details from IT:
+   ```dotenv
+   SMTP_HOST=smtp.example.com
+   SMTP_PORT=587
+   SMTP_USER=your-account@example.com
+   SMTP_PASS=replace-with-secret
+   SMTP_FROM=your-account@example.com
+   ```
+   | Setting | Required | Notes |
+   |---|---|---|
+   | `SMTP_HOST` | Yes | SMTP relay host name. |
+   | `SMTP_PORT` | No | Defaults to `587`. |
+   | `SMTP_USER` / `SMTP_PASS` | Together or not at all | Set both for an authenticated relay, or leave both empty for an unauthenticated internal relay. Setting only one stops the run with a clear error. |
+   | `SMTP_FROM` | Yes | Sender address the relay allows this account to send as. |
+   | `SMTP_SECURITY` | No | `starttls` (default), `ssl` (default for port 465), or `none` (unauthenticated internal relay only; not allowed with a login). TLS always verifies the server certificate. |
+   | `CATEGORY_REMINDER_CC`, `CATEGORY_PREDICTION_URL` | No | Comma-separated CC list; page link used in the emails. |
+2. Restrict `.env` so only the account that runs the scheduled task (and administrators) can read it.
+
+**Precedence:** saved `.env` values are authoritative, including intentionally blank `SMTP_USER` and `SMTP_PASS`. Stale process or terminal `SMTP_*` variables are ignored unless a caller explicitly passes `allow_environment_override=True`. This prevents an old interactive shell or scheduled-task environment from replacing updated credentials. Keep `SMTP_*` unset in Task Scheduler and system services as a defense in depth.
+
+**Deploy / restart:** the reminder runs as a separate process each time, so editing `.env` takes effect on the next run; no service restart is needed. `run_category_review_reminder.bat` changes to the project folder before starting Python, so `.env` is always found. Register it in Task Scheduler with *Start in* set to the project folder (for example weekly on Monday morning). Logs go to `logs\category_review_reminder_*.log`; the password is never logged.
+
+**Test without emailing the team:**
+```cmd
+python smtp_mailer.py --check
+python smtp_mailer.py --send-test you@example.com
+run_category_review_reminder.bat --dry-run
+run_category_review_reminder.bat --engineer "Brenton Wu" --to-override you@example.com
+```
+`--check` connects, verifies the TLS certificate, logs in and confirms the sender without sending anything; `--send-test` sends one plain test email. `--dry-run` prints the reminders without connecting to SMTP, and `--to-override` sends one real reminder only to your own address; check the log for `Sent 1 of 1 reminder(s)`.
+
+All SMTP handling lives in `smtp_mailer.py`, which depends only on `python-dotenv`. To add email to another Python project, copy it next to that project's `.env`.
+
+Unit tests (no network, no real email): `python -m unittest tests.test_category_review_reminder`.
+
+### 2027 PRIZE Album Notifications
+`prize_album_monitor.py` checks the shared Google Photos album every 10 minutes from the running dashboard process. It records the current photos as a baseline on first run, then sends one SMTP email to the `to` and `cc` addresses in `recipients.json` whenever new photo IDs appear. Removed photos do not trigger alerts, and all previously seen IDs remain recorded.
+
+Optional `.env` settings are `PRIZE_MONITOR_ENABLED=1`, `PRIZE_ALBUM_URL`, and `PRIZE_PAGE_URL`. SMTP uses the same `SMTP_*` configuration above. State is stored in `cache/prize_album_state.json`, which is not part of the Git history.
+
+Validate access without sending email:
+```cmd
+python prize_album_monitor.py --dry-run
+python smtp_mailer.py --check
+python -m unittest tests.test_prize_album_monitor
+```
+
+After changing the monitor code or `.env`, restart the dashboard backend so the periodic process reloads the configuration.
+
 ---
 
 ## 🏃 Running the Automation

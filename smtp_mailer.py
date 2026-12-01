@@ -27,13 +27,26 @@ SMTP_KEYS = ("SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_FROM", "S
 DEFAULT_ENV_FILE = Path(__file__).resolve().parent / ".env"
 
 
-def load_smtp_settings(env_file: Path | None = None, environ: Mapping[str, str] | None = None) -> dict:
-    """Non-empty process environment values win over .env; blank values never override it."""
+def load_smtp_settings(
+    env_file: Path | None = None,
+    environ: Mapping[str, str] | None = None,
+    *,
+    allow_environment_override: bool = False,
+) -> dict:
+    """Load .env values first; allow process overrides only when explicitly requested."""
     env_file = DEFAULT_ENV_FILE if env_file is None else Path(env_file)
     environ = os.environ if environ is None else environ
     file_values = dotenv_values(env_file) if env_file.is_file() else {}
     settings = {
-        key: str(environ.get(key) or "").strip() or str(file_values.get(key) or "").strip()
+        key: (
+            str(environ.get(key) or "").strip() or str(file_values.get(key) or "").strip()
+            if allow_environment_override
+            else (
+                str(file_values.get(key) or "").strip()
+                if key in file_values
+                else str(environ.get(key) or "").strip()
+            )
+        )
         for key in SMTP_KEYS
     }
     if bool(settings["SMTP_USER"]) != bool(settings["SMTP_PASS"]):

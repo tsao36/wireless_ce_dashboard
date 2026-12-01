@@ -36,6 +36,7 @@ load_dotenv(ROOT / ".env", override=False)
 
 from APIs import Sherlock
 import issue_category_model as category_model
+from handsfree_case_reader_handoff.case_domain_reader import CaseDomainReader
 from yearly_issue_dashboard import (
     aggregate_yearly_records,
     closed_unpromoted_ips_records,
@@ -65,6 +66,7 @@ ACTIVITY_LOCK = threading.Lock()
 ACTIVITY_CHECK_SECONDS = 60
 ACTIVITY_WORKBOOK_CACHE_PATH = ROOT / "cache" / "CFE work overview.xlsx"
 ACTIVITY_WORKBOOK_REFRESH_HOURS = float(os.environ.get("CFE_ACTIVITY_WORKBOOK_REFRESH_HOURS", "6"))
+PRIZE_ALBUM_STATE_PATH = ROOT / "cache" / "prize_album_state.json"
 # Only local copies can be served by the static handler; resolving a UNC path is a slow network call.
 BLOCKED_STATIC_PATHS = {
     path.resolve()
@@ -169,6 +171,7 @@ CATEGORY_REVIEW_COLUMNS = (
     "verdict",
     "llm_category",
     "llm2_category",
+    "case_reader_category",
     "reviewer",
     "reviewed_at",
 )
@@ -199,8 +202,26 @@ LLM_SLOTS: dict[str, dict] = {
     slot: {"running": False, "done": 0, "total": 0, "failed": 0, "predictions": None, "error": "", "failed_at": None, "cache_path": path}
     for slot, path in (("llm", LLM_CACHE_PATH), ("llm2", ROOT / "cache" / "category_llm2_predictions.json"))
 }
-REVIEW_SUMMARY_KEYS = ("human_category", "verdict", "llm_category", "llm2_category", "reviewer", "reviewed_at")
+REVIEW_SUMMARY_KEYS = (
+    "human_category", "verdict", "llm_category", "llm2_category", "case_reader_category", "reviewer", "reviewed_at"
+)
 LLM_RETRY_AFTER = timedelta(minutes=30)
+CASE_READER_CACHE_PATH = ROOT / "cache" / "case_domain_reader_predictions.json"
+CASE_READER_PROMPT_VERSION = "checklist_rev1_0_v3_categories"
+CASE_READER_RETRY_AFTER = timedelta(minutes=30)
+CASE_READER_TIMEOUT_SECONDS = max(90.0, category_model._LLM_TIMEOUT_SECONDS)
+CASE_READER_LOCK = threading.Lock()
+CASE_READER_STATE: dict = {
+    "running": False,
+    "done": 0,
+    "total": 0,
+    "failed": 0,
+    "error": "",
+    "failed_at": None,
+    "predictions": {},
+}
+_CASE_READER: CaseDomainReader | None = None
+_CASE_READER_INSTANCE_LOCK = threading.Lock()
 LLM_MAX_CONSECUTIVE_FAILURES = 8
 
 
@@ -864,6 +885,19 @@ def _read_json(path: Path) -> dict:
         return {}
 
 
+def _prize_photo_payload() -> dict:
+    state = _read_json(PRIZE_ALBUM_STATE_PATH)
+    photo_ids = [str(value or "").strip() for value in state.get("photo_ids", []) if str(value or "").strip()]
+    image_urls = [str(value or "").strip() for value in state.get("photo_urls", []) if str(value or "").strip()]
+    return {
+        "photo_ids": photo_ids,
+        "image_urls": image_urls,
+        "photo_count": len(image_urls),
+        "last_checked_at": str(state.get("last_checked_at") or "").strip(),
+        "album_url": os.environ.get("PRIZE_ALBUM_URL", "https://photos.app.goo.gl/nGhPx6gMRjqmHste7"),
+    }
+
+
 def _file_date(path: Path) -> str:
     return datetime.fromtimestamp(path.stat().st_mtime).date().isoformat() if path.exists() else ""
 
@@ -967,6 +1001,15 @@ def _env_details_text(raw: object) -> str:
     return "\n".join(lines)
 
 
+def _env_details_dict(raw: object) -> dict[str, str]:
+    values = {}
+    for line in _env_details_text(raw).splitlines():
+        question, separator, answer = line.partition(": ")
+        if separator and question.strip() and answer.strip():
+            values[question.strip()] = answer.strip()
+    return values
+
+
 def clean_and_zone_ips_details(title: str, raw_description: object, raw_env: object) -> dict:
     """Normalize raw Snowflake fields into bounded IPS context zones for prediction."""
     return category_model.extract_structured_ips_context(
@@ -1029,6 +1072,70 @@ def _ips_case_query(where: str, values: list, chunk_size: int = 500) -> list[tup
     return rows
 
 
+def _fetch_case_reader_comments(case_numbers: list[str]) -> dict[str, list[tuple[str, str, str]]]:
+    """Fetch internal IPS thread comments for the private shadow classifier."""
+    if not case_numbers:
+        return {}
+    account = os.getenv("SNOWFLAKE_IPS_ACCOUNT", "").strip()
+    database = os.getenv("SNOWFLAKE_IPS_DATABASE", "").strip()
+    if snowflake_connector is None or not account or not database:
+        raise RuntimeError("Snowflake connector or SNOWFLAKE_IPS_* settings are missing.")
+    proxies = {
+        "HTTP_PROXY": os.getenv("IPS_HTTP_PROXY", "").strip(),
+        "HTTPS_PROXY": os.getenv("IPS_HTTPS_PROXY", "").strip(),
+        "NO_PROXY": os.getenv("IPS_NO_PROXY", "").strip() or f"{account}.snowflakecomputing.com",
+    }
+    fact_table = f"{database}.sales_support_premier_analysis.FACT_CASE"
+    comment_table = f"{database}.sales_support_premier_analysis.DIM_CORE_IPS_CASE_COMMENTS"
+    by_number = {int(number): str(number) for number in case_numbers}
+    rows: list[tuple] = []
+    with IPS_PROXY_LOCK:
+        saved = {name: os.environ.get(name) for name in proxies}
+        os.environ.update({name: value for name, value in proxies.items() if value})
+        try:
+            connection = snowflake_connector.connect(
+                user=os.getenv("SNOWFLAKE_IPS_USER", "").strip(),
+                password=os.getenv("SNOWFLAKE_IPS_PASSWORD", "").strip(),
+                role=os.getenv("SNOWFLAKE_IPS_ROLE", "").strip(),
+                account=account,
+                warehouse=os.getenv("SNOWFLAKE_IPS_WAREHOUSE", "").strip(),
+                database=database,
+                login_timeout=30,
+            )
+            try:
+                with connection.cursor() as cursor:
+                    numbers = list(by_number)
+                    for start in range(0, len(numbers), 500):
+                        chunk = numbers[start : start + 500]
+                        cursor.execute(
+                            "SELECT f.CASE_NBR, c.CORE_IPS_CREATED_DTM, "
+                            "c.CORE_IPS_COMMENT_AUTHOR_TYPE_TXT, c.CORE_IPS_CASE_COMMENT_TXT "
+                            f"FROM {fact_table} f JOIN {comment_table} c ON f.CASE_ID = c.CORE_IPS_CASE_ID "
+                            "WHERE f.CASE_NBR IN (" + ", ".join(["%s"] * len(chunk)) + ") "
+                            "ORDER BY f.CASE_NBR, c.CORE_IPS_CREATED_DTM",
+                            chunk,
+                        )
+                        rows.extend(cursor.fetchall())
+            finally:
+                connection.close()
+        finally:
+            for name, value in saved.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+
+    comments: dict[str, list[tuple[str, str, str]]] = {}
+    for case_number, created, author_type, body in rows:
+        key = by_number.get(int(case_number))
+        text = _strip_html(body)
+        if not key or not text:
+            continue
+        timestamp = created.isoformat(sep=" ") if isinstance(created, datetime) else str(created or "")
+        comments.setdefault(key, []).append((timestamp, str(author_type or ""), text))
+    return comments
+
+
 def _fetch_ips_details(case_numbers: list[str]) -> dict[str, dict]:
     """Structured description + environment context per IPS case; empty when Snowflake is unavailable."""
     if not case_numbers:
@@ -1044,7 +1151,11 @@ def _fetch_ips_details(case_numbers: list[str]) -> dict[str, dict]:
         # Snowflake CASE_NBR is zero-padded ("00984509"); key by the queue's form.
         key = by_number.get(int(case_number))
         if key:
-            details[key] = clean_and_zone_ips_details(str(subject or ""), description, env_details)
+            context = clean_and_zone_ips_details(str(subject or ""), description, env_details)
+            context["reader_subject"] = str(subject or "")
+            context["reader_description"] = _strip_html(description)
+            context["reader_env_detail"] = _env_details_dict(env_details)
+            details[key] = context
     return details
 
 
@@ -1054,6 +1165,228 @@ def _detail_hash(value: object) -> str:
     else:
         text = str(value or "")
     return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16] if text else ""
+
+
+def _case_reader_category(domain: str, subcategory: str) -> str | None:
+    """Map only checklist outputs with a defensible dashboard-category equivalent."""
+    if domain == "Connectivity":
+        return "Roaming" if subcategory == "Roaming" else "Connectivity"
+    return {
+        "WowLAN": "WowLAN",
+        "BSOD": "BSOD",
+        "System Hang": "System Hang",
+        "UEFI": "UEFI",
+        "P2P (Miracast)": "P2P",
+        "Yellow Bang": "YB/Lost",
+        "Performance": "Performance",
+        "HLK": "HLK",
+        "Power Consumption (MS)": "Power Consumption",
+        "ICPS": "ICPS/Killer",
+        "OEM Tools": "OEM Tools",
+        "Audio": "Audio",
+        "BIOS": "BIOS",
+        "MSFT": "MSFT",
+        "Need-Triage": "Need-Triage",
+        "RF": "RF",
+        "Sensing": "Sensing",
+    }.get(domain)
+
+
+def _case_reader_model_name() -> str:
+    return os.environ.get("CASE_READER_MODEL", "").strip() or category_model.llm_model_name()
+
+
+def _case_reader_enabled() -> bool:
+    return os.environ.get("CASE_READER_ENABLED", "0").strip().lower() in {"1", "true", "yes"}
+
+
+def _case_reader_llm(prompt: str, system: str) -> str:
+    model = _case_reader_model_name()
+    api_key = category_model._DEFAULT_API_KEY
+    base_url = category_model._DEFAULT_BASE_URL.rstrip("/")
+    if not model or not api_key:
+        raise RuntimeError("Case reader LLM is not configured.")
+    payload = {
+        "model": model,
+        "temperature": 0.0,
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+    }
+    url = f"{base_url}/chat/completions"
+    for attempt in range(2):
+        request = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+            method="POST",
+        )
+        try:
+            with category_model._HTTP_OPENER.open(
+                request, timeout=CASE_READER_TIMEOUT_SECONDS
+            ) as response:
+                result = json.loads(response.read().decode("utf-8", errors="replace"))
+            choices = result.get("choices") or []
+            if not choices:
+                raise RuntimeError("Case reader LLM returned no choices.")
+            return str((choices[0].get("message") or {}).get("content") or "")
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="replace")
+            if attempt == 0 and exc.code == 400 and "temperature" in body.casefold():
+                payload.pop("temperature", None)
+                continue
+            raise RuntimeError(f"Case reader LLM request failed (HTTP {exc.code}).") from exc
+    raise RuntimeError("Case reader LLM request failed.")
+
+
+def _get_case_reader() -> CaseDomainReader:
+    global _CASE_READER
+    if _CASE_READER is None:
+        with _CASE_READER_INSTANCE_LOCK:
+            if _CASE_READER is None:
+                _CASE_READER = CaseDomainReader(
+                    ROOT / "handsfree_case_reader_handoff" / "debug_checklist.json",
+                    _case_reader_llm,
+                )
+    return _CASE_READER
+
+
+def _save_case_reader_cache(cache: dict[str, dict]) -> None:
+    CASE_READER_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    temp_path = CASE_READER_CACHE_PATH.with_suffix(".tmp")
+    temp_path.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+    os.replace(temp_path, CASE_READER_CACHE_PATH)
+
+
+def _case_reader_payload() -> dict:
+    with CASE_READER_LOCK:
+        return {
+            "status": {
+                "model": _case_reader_model_name(),
+                "enabled": _case_reader_enabled(),
+                "running": CASE_READER_STATE["running"],
+                "done": CASE_READER_STATE["done"],
+                "total": CASE_READER_STATE["total"],
+                "failed": CASE_READER_STATE["failed"],
+                "error": CASE_READER_STATE["error"],
+            },
+            "predictions": dict(CASE_READER_STATE["predictions"]),
+        }
+
+
+def _run_case_reader_backfill(queue: dict[str, dict]) -> None:
+    model = _case_reader_model_name()
+    cache = _read_json(CASE_READER_CACHE_PATH)
+    comment_error = ""
+    try:
+        comments_by_case = _fetch_case_reader_comments(list(queue))
+    except Exception as exc:
+        comments_by_case = {}
+        comment_error = f"IPS comments unavailable ({type(exc).__name__}); classifying without comments."
+
+    active: dict[str, dict] = {}
+    pending: list[tuple[str, dict, dict, list, str]] = []
+    details_by_case = CATEGORY_CACHE["details"]
+    for case_number, issue in queue.items():
+        details = details_by_case.get(case_number, {})
+        comments = comments_by_case.get(case_number, [])
+        inputs = {
+            "subject": details.get("reader_subject") or issue["ips_title"],
+            "description": details.get("reader_description", ""),
+            "env_detail": details.get("reader_env_detail", {}),
+            "comments": comments,
+            "attachments": [],
+        }
+        input_hash = _detail_hash(inputs)
+        cached = cache.get(case_number) or {}
+        if (
+            cached.get("input_hash") == input_hash
+            and cached.get("model") == model
+            and cached.get("prompt_version") == CASE_READER_PROMPT_VERSION
+        ):
+            active[case_number] = {
+                "category": cached.get("category"),
+                "domain": cached.get("domain", ""),
+                "subcategory": cached.get("subcategory", ""),
+            }
+        else:
+            pending.append((case_number, issue, inputs, comments, input_hash))
+
+    with CASE_READER_LOCK:
+        CASE_READER_STATE.update(
+            predictions=active,
+            done=len(active),
+            total=len(queue),
+            failed=0,
+            error=comment_error,
+        )
+
+    def classify(item: tuple[str, dict, dict, list, str]) -> tuple[str, dict | None, str, str]:
+        case_number, _issue, inputs, _comments, input_hash = item
+        result = None
+        for attempt in range(2):
+            try:
+                result = _get_case_reader().classify(
+                    subject=inputs["subject"],
+                    description=inputs["description"],
+                    env_detail=inputs["env_detail"],
+                    comments=inputs["comments"],
+                    attachments=inputs["attachments"],
+                )
+                break
+            except (TimeoutError, urllib.error.URLError) as exc:
+                if attempt:
+                    return case_number, None, input_hash, type(exc).__name__
+            except Exception as exc:
+                return case_number, None, input_hash, type(exc).__name__
+        if result is None or "error" in result:
+            return case_number, None, input_hash, "Invalid LLM response"
+        domain = str(result.get("issue_domain") or "Others")
+        subcategory = str(result.get("issue_subcategory") or "")
+        prediction = {
+            "category": _case_reader_category(domain, subcategory),
+            "domain": domain,
+            "subcategory": subcategory,
+        }
+        cache[case_number] = {
+            **prediction,
+            "input_hash": input_hash,
+            "model": model,
+            "prompt_version": CASE_READER_PROMPT_VERSION,
+            "predicted_at": datetime.now().isoformat(timespec="seconds"),
+        }
+        return case_number, prediction, input_hash, ""
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            for case_number, prediction, input_hash, error in pool.map(classify, pending):
+                with CASE_READER_LOCK:
+                    CASE_READER_STATE["done"] += 1
+                    if error:
+                        CASE_READER_STATE["failed"] += 1
+                        CASE_READER_STATE["error"] = f"{CASE_READER_STATE['failed']} case-reader requests failed; retry the backfill to resume those cases."
+                if prediction is not None:
+                    with CASE_READER_LOCK:
+                        CASE_READER_STATE["predictions"][case_number] = prediction
+                    _save_case_reader_cache(cache)
+    except Exception as exc:
+        with CASE_READER_LOCK:
+            CASE_READER_STATE["error"] = f"Case reader prediction failed ({type(exc).__name__})."
+            CASE_READER_STATE["failed"] += 1
+            CASE_READER_STATE["failed_at"] = datetime.now()
+    finally:
+        with CASE_READER_LOCK:
+            CASE_READER_STATE["running"] = False
+        _save_case_reader_cache(cache)
+
+
+def _start_case_reader_backfill(queue: dict[str, dict]) -> None:
+    if not _case_reader_enabled() or not queue or not _case_reader_model_name():
+        return
+    with CASE_READER_LOCK:
+        failed_at = CASE_READER_STATE["failed_at"]
+        if CASE_READER_STATE["running"] or (failed_at and datetime.now() - failed_at < CASE_READER_RETRY_AFTER):
+            return
+        CASE_READER_STATE.update(running=True, done=0, total=len(queue), failed=0, error="", predictions={})
+    threading.Thread(target=_run_case_reader_backfill, args=(dict(queue),), daemon=True).start()
 
 
 def _fetch_category_issue_rows() -> tuple[list[tuple], set[str]]:
@@ -1323,13 +1656,16 @@ def _llm_payload() -> dict:
             model_bundle=CATEGORY_CACHE["bundle"],
         )
     payload["hybrid"] = {"predictions": hybrid_predictions}
+    payload["case_reader"] = _case_reader_payload()
     return payload
 
 
 def _load_category_prediction() -> dict:
     queue = _cached_category_queue()
     _start_llm_backfill(queue)
+    _start_case_reader_backfill(queue)
     reviews = _read_category_reviews()
+    case_reader_predictions = _case_reader_payload()["predictions"]
     issues = []
     for case_number, issue in queue.items():
         review = reviews.get(case_number)
@@ -1360,12 +1696,17 @@ def _load_category_prediction() -> dict:
             "secondary_category": route["secondary_category"],
             "needs_human_review": route["needs_human_review"],
         })
+        case_reader = case_reader_predictions.get(case_number) or {}
+        row["case_reader_category"] = case_reader.get("category")
+        row["case_reader_domain"] = case_reader.get("domain", "")
+        row["case_reader_subcategory"] = case_reader.get("subcategory", "")
         issues.append(row)
     return {
         "year": CURRENT_YEAR,
         "loaded_at": datetime.now().isoformat(timespec="seconds"),
         "model": _category_model_status(),
         **{slot: _llm_status(slot) for slot in LLM_SLOTS},
+        "case_reader": _case_reader_payload()["status"],
         "categories": _category_labels(),
         "reviewers": sorted(CATEGORY_CACHE["reviewers"], key=str.casefold),
         "review_file": CATEGORY_REVIEW_PATH.name,
@@ -1395,6 +1736,7 @@ def _save_category_review(payload: dict) -> dict:
             return {"ips_case_number": case_number, "review": None}
         llm = _llm_prediction_for(issue)
         llm2 = _llm_prediction_for(issue, "llm2")
+        case_reader = _case_reader_payload()["predictions"].get(case_number) or {}
         review = {
             "ips_title": issue["ips_title"],
             # Saved so the weekly retrain learns from the same description/environment text the model predicts on.
@@ -1406,6 +1748,7 @@ def _save_category_review(payload: dict) -> dict:
             "verdict": "correct" if human_category == issue["predicted_category"] else "corrected",
             "llm_category": llm["category"] if llm else "",
             "llm2_category": llm2["category"] if llm2 else "",
+            "case_reader_category": case_reader.get("category") or "",
             "reviewer": reviewer,
             "reviewed_at": datetime.now().isoformat(timespec="seconds"),
         }
@@ -1449,6 +1792,9 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/category-llm":
             self._send_json(_llm_payload())
             return
+        if parsed.path == "/api/prize-photos":
+            self._send_json(_prize_photo_payload())
+            return
         if parsed.path == "/api/loading":
             self._send_snapshot(parse_qs(parsed.query).get("date", ["latest"])[0])
             return
@@ -1481,6 +1827,9 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
+        if parsed.path == "/api/prize-refresh":
+            self._refresh_prize_photos()
+            return
         if parsed.path == "/api/run-batch":
             self._start_batch()
             return
@@ -1502,6 +1851,15 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    def _refresh_prize_photos(self) -> None:
+        from prize_album_monitor import check_for_updates
+
+        try:
+            result = check_for_updates()
+            self._send_json({**_prize_photo_payload(), **result})
+        except Exception as exc:
+            self._send_json({"message": f"Prize album refresh failed ({type(exc).__name__})."}, HTTPStatus.BAD_GATEWAY)
 
     def _add_cors_headers(self) -> None:
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -1808,6 +2166,17 @@ def _refresh_loading_periodically(stop: threading.Event) -> None:
             _start_snapshot_refresh()
         except Exception as exc:
             print(f"[dashboard] Unable to start loading refresh ({type(exc).__name__}); retrying in 10 minutes.")
+        try:
+            if os.environ.get("PRIZE_MONITOR_ENABLED", "1").strip().casefold() in {"1", "true", "yes"}:
+                from prize_album_monitor import check_for_updates
+                result = check_for_updates(
+                    album_url=os.environ.get("PRIZE_ALBUM_URL", "https://photos.app.goo.gl/nGhPx6gMRjqmHste7"),
+                    page_url=os.environ.get("PRIZE_PAGE_URL", "https://wireless-ce-dashboard.intel.com/prize_2027.html"),
+                )
+                if result.get("new_photo_count"):
+                    print(f"[dashboard] Sent prize update notification for {result['new_photo_count']} new photo(s).")
+        except Exception as exc:
+            print(f"[dashboard] Prize album check failed ({type(exc).__name__}); retrying in 10 minutes.")
         if stop.wait(LOADING_REFRESH_SECONDS):
             return
 

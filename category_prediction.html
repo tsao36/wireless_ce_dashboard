@@ -96,6 +96,8 @@
     .pred-line.llm .pending-text { color:var(--muted); font-style:italic; }
     .pred-line.differs strong { color:var(--accent-ink); }
     .differs-tag { color:var(--accent-ink); font-size:11px; font-weight:700; }
+    .new-tag { display:inline-block; margin-left:6px; padding:1px 6px; border-radius:4px; color:#fff; background:var(--accent-ink); font-size:11px; font-weight:700; vertical-align:middle; }
+    .new-issues { margin:0; padding:10px 20px; border-bottom:1px solid var(--hairline); font-size:13px; }
     .confidence { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
     .confidence-bar { width:64px; height:6px; overflow:hidden; background:#fff; border:1px solid var(--hairline); border-radius:3px; }
     .confidence-bar span { display:block; height:100%; background:var(--line); }
@@ -175,12 +177,13 @@
             </div>
           </div>
           <div class="compare">
-            <h3 id="compare-title">ML, hybrid and LLMs on reviewed 2026 issues</h3>
+            <h3 id="compare-title">ML, hybrid, LLMs, and case reader on reviewed 2026 issues</h3>
             <table class="compare-table" aria-labelledby="compare-title">
               <thead><tr><th scope="col">Predictor</th><th scope="col">Right</th><th scope="col">Reviews compared</th><th scope="col">Used for</th></tr></thead>
               <tbody>
                 <tr><th scope="row">ML model</th><td class="num" id="ml-acc">–</td><td id="ml-n">0</td><td class="role">Weighted loading</td></tr>
                 <tr><th scope="row">Hybrid router</th><td class="num" id="hybrid-acc">–</td><td id="hybrid-n">0</td><td class="role">Primary category and review routing</td></tr>
+                <tr><th scope="row" id="case-reader-name">Case reader</th><td class="num" id="case-reader-acc">–</td><td id="case-reader-n">0</td><td class="role">Shadow prediction only</td></tr>
                 <tr><th scope="row" id="llm-name">LLM</th><td class="num" id="llm-acc">–</td><td id="llm-n">0</td><td class="role">Monitoring only</td></tr>
                 <tr id="llm2-row"><th scope="row" id="llm2-name">LLM 2</th><td class="num" id="llm2-acc">–</td><td id="llm2-n">0</td><td class="role">Monitoring only</td></tr>
               </tbody>
@@ -227,6 +230,7 @@
         <label class="field search">Search<input id="search" type="search" placeholder="Case number or title"></label>
         <label class="field check"><input type="checkbox" id="disagree-only">Only where ML and an LLM disagree</label>
       </div>
+      <p class="new-issues" id="new-issues" role="status" hidden></p>
       <p class="hint" id="reviewer-hint">Choose your name under “Reviewing as” to start reviewing.</p>
       <div class="table-wrap">
         <table class="review-table">
@@ -237,7 +241,7 @@
       <div class="empty" id="empty" hidden></div>
       <div class="table-footer" id="table-footer" hidden><span id="showing"></span><button class="show-more" type="button" id="show-more">Show 50 more</button></div>
     </section>
-    <p class="footnote" id="footnote">Weighted loading uses the ML model. LLM predictions are shown for comparison only. Reviews are saved to the tuning project's CFE_input folder, where the weekly tuning run picks them up. Software (CIE) issues are always ICPS/Killer by rule, so they are not listed.</p>
+    <p class="footnote" id="footnote">Weighted loading uses the ML model. The hybrid router, LLMs, and case reader are comparison-only. Case reader accuracy excludes checklist outputs without a direct dashboard-category mapping. Reviews are saved to the tuning project's CFE_input folder, where the weekly tuning run picks them up. Software (CIE) issues are always ICPS/Killer by rule, so they are not listed.</p>
   </main>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
@@ -247,13 +251,14 @@
     const MIN_REVIEWS_FOR_ACCURACY = 10;
     const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
     const REVIEWER_KEY = 'category-prediction-reviewer';
+    const SEEN_KEY = 'category-prediction-seen';
     const $ = selector => document.querySelector(selector);
     const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
     const pct = value => value == null ? '–' : `${(Number(value) * 100).toFixed(1)}%`;
     const routingTierLabel = tier => ({ Tier1_Rule: 'Rule', Tier2_ML_HighConf: 'ML high confidence', Tier3_LLM_Consensus: 'LLM consensus', Tier3_Disagreement_Queue: 'Human review' }[tier] || 'Unrouted');
     const routingTierClass = tier => ({ Tier1_Rule: 'rule', Tier2_ML_HighConf: 'fast', Tier3_LLM_Consensus: 'consensus', Tier3_Disagreement_Queue: 'review' }[tier] || 'review');
     const link = (label, url) => /^https:\/\//i.test(url || '') ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>` : esc(label);
-    const state = { data: null, filter: 'todo', shown: PAGE_SIZE, keepVisible: new Set(), saving: new Set() };
+    const state = { data: null, filter: 'todo', shown: PAGE_SIZE, keepVisible: new Set(), saving: new Set(), newCases: new Set() };
     let toastTimer;
 
     function showToast(message) {
@@ -261,6 +266,21 @@
       window.clearTimeout(toastTimer); toastTimer = window.setTimeout(() => { toast.hidden = true; }, 4000);
     }
     const reviewer = () => $('#reviewer').value;
+
+    function trackNewIssues(issues) {
+      let previous = null;
+      try { previous = JSON.parse(localStorage.getItem(SEEN_KEY) || 'null'); } catch (error) { previous = null; }
+      const seen = new Set(Array.isArray(previous?.cases) ? previous.cases : []);
+      state.newCases = previous ? new Set(issues.map(issue => issue.ips_case_number).filter(caseNumber => !seen.has(caseNumber))) : new Set();
+      localStorage.setItem(SEEN_KEY, JSON.stringify({ at: new Date().toISOString(), cases: issues.map(issue => issue.ips_case_number) }));
+      const note = $('#new-issues');
+      note.hidden = false;
+      if (!previous) { note.textContent = 'First visit from this browser. Next time, this shows how many new issues were added to the list.'; return; }
+      const since = previous.at ? new Date(previous.at).toLocaleString() : 'your last visit';
+      note.innerHTML = state.newCases.size
+        ? `<strong>${plural(state.newCases.size, 'new issue')}</strong> added to the ${state.data.year} list since ${esc(since)}. They are tagged <span class="new-tag">New</span> below.`
+        : `No new issues added since ${esc(since)}.`;
+    }
 
     function renderModel() {
       const model = state.data.model || {};
@@ -310,6 +330,7 @@
     const llmAnswer = (issue, slot = 'llm') => issue.review?.[`${slot}_category`] || issue[`${slot}_category`] || '';
     const llmDiffers = issue => LLM_SLOTS.some(slot => issue[`${slot}_category`] && issue[`${slot}_category`] !== issue.predicted_category);
     const anyLlmRunning = () => LLM_SLOTS.some(slot => state.data[slot]?.running);
+    const anyPredictionRunning = () => anyLlmRunning() || Boolean(state.data.case_reader?.running);
 
     function renderComparison() {
       const issues = state.data.issues;
@@ -329,7 +350,20 @@
       $('#hybrid-accuracy-note').textContent = enoughHybrid
         ? `${hybridRight} correct across ${plural(hybridReviewed.length, 'reviewed hybrid prediction')}.`
         : `Shown after ${MIN_REVIEWS_FOR_ACCURACY} reviewed hybrid predictions. ${Math.max(0, MIN_REVIEWS_FOR_ACCURACY - hybridReviewed.length)} to go.`;
+      const readerStatus = state.data.case_reader || {};
+      const readerReviewed = reviewed.filter(issue => issue.review.case_reader_category || issue.case_reader_category);
+      const readerRight = readerReviewed.filter(issue =>
+        (issue.review.case_reader_category || issue.case_reader_category) === issue.review.human_category
+      ).length;
+      $('#case-reader-name').textContent = `Case reader${readerStatus.model ? ` (${readerStatus.model})` : ''}`;
+      $('#case-reader-acc').textContent = show(readerRight, readerReviewed.length);
+      $('#case-reader-n').textContent = readerReviewed.length;
       const notes = [];
+      if (!readerStatus.enabled) notes.push('Case reader shadow scoring is disabled. Set CASE_READER_ENABLED=1 to enable it; this sends internal case comments to the configured LLM.');
+      else if (!readerStatus.model) notes.push('Case reader is not configured (set CASE_READER_MODEL or configure the primary LLM).');
+      else if (readerStatus.running) notes.push(`Case reader scoring: ${readerStatus.done} of ${readerStatus.total}${readerStatus.failed ? `, ${readerStatus.failed} failed` : ''}.`);
+      if (readerStatus.error) notes.push(readerStatus.error);
+      if (readerReviewed.length < reviewed.length) notes.push(`Case reader accuracy covers ${readerReviewed.length} reviewed issues; checklist domains without a direct dashboard-category mapping are excluded.`);
       if (!state.data.llm?.model) notes.push('LLM is not configured on this server (GNAI_TOKEN in .env), so only the ML model is shown.');
       $('#llm2-row').hidden = !state.data.llm2?.model;
       LLM_SLOTS.forEach(slot => {
@@ -418,15 +452,22 @@
       }).join('');
     }
 
+    function caseReaderLine(issue) {
+      const status = state.data.case_reader || {};
+      const label = issue.case_reader_category || [issue.case_reader_domain, issue.case_reader_subcategory].filter(Boolean).join(' / ');
+      const detail = label || (!status.enabled ? 'disabled' : status.running ? 'scoring...' : status.error ? 'unavailable' : 'not scored');
+      return `<div class="pred-line llm"><span class="pred-source">READER</span><strong>${esc(detail)}</strong>${!issue.case_reader_category && label ? '<span class="differs-tag">unmapped</span>' : ''}</div>`;
+    }
+
     function rowHtml(issue) {
       const confidence = Math.round(issue.confidence * 100);
       return `<tr data-case="${esc(issue.ips_case_number)}" class="${state.keepVisible.has(issue.ips_case_number) ? 'just-saved' : ''}">
-        <td class="nowrap">${link(issue.ips_case_number, issue.ips_url)}</td>
+        <td class="nowrap">${link(issue.ips_case_number, issue.ips_url)}${state.newCases.has(issue.ips_case_number) ? '<span class="new-tag">New</span>' : ''}</td>
         <td class="nowrap">${esc(issue.created)}</td>
         <td class="title">${esc(issue.ips_title)}</td>
         <td class="nowrap">${esc(issue.technology || '–')}</td>
         <td class="nowrap">${esc(issue.engineer)}</td>
-        <td><div class="prediction"><div class="pred-line hybrid"><span class="pred-source">HYBRID</span><strong>${esc(issue.hybrid_category || issue.predicted_category)}</strong></div><div class="pred-line"><span class="pred-source">ML</span><strong>${esc(issue.predicted_category)}</strong></div><span class="confidence"><span class="confidence-bar" aria-hidden="true"><span style="width:${confidence}%"></span></span>${confidence}% ML confidence</span><div class="route-line"><span class="pred-source">ROUTE</span><span class="route-badge ${routingTierClass(issue.routing_tier)}">${esc(routingTierLabel(issue.routing_tier))}</span></div>${issue.secondary_category ? `<div class="secondary-category">Secondary: ${esc(issue.secondary_category)}</div>` : ''}${llmLine(issue)}</div></td>
+        <td><div class="prediction"><div class="pred-line hybrid"><span class="pred-source">HYBRID</span><strong>${esc(issue.hybrid_category || issue.predicted_category)}</strong></div><div class="pred-line"><span class="pred-source">ML</span><strong>${esc(issue.predicted_category)}</strong></div><span class="confidence"><span class="confidence-bar" aria-hidden="true"><span style="width:${confidence}%"></span></span>${confidence}% ML confidence</span><div class="route-line"><span class="pred-source">ROUTE</span><span class="route-badge ${routingTierClass(issue.routing_tier)}">${esc(routingTierLabel(issue.routing_tier))}</span></div>${issue.secondary_category ? `<div class="secondary-category">Secondary: ${esc(issue.secondary_category)}</div>` : ''}${caseReaderLine(issue)}${llmLine(issue)}</div></td>
         <td>${callCell(issue)}</td>
       </tr>`;
     }
@@ -496,6 +537,20 @@
             changed.add(issue);
           });
         });
+        if (result.case_reader) {
+          state.data.case_reader = result.case_reader.status || {};
+          state.data.issues.forEach(issue => {
+            const prediction = result.case_reader.predictions?.[issue.ips_case_number];
+            if (!prediction) return;
+            if (prediction.category === issue.case_reader_category
+              && prediction.domain === issue.case_reader_domain
+              && prediction.subcategory === issue.case_reader_subcategory) return;
+            issue.case_reader_category = prediction.category;
+            issue.case_reader_domain = prediction.domain;
+            issue.case_reader_subcategory = prediction.subcategory;
+            changed.add(issue);
+          });
+        }
         Object.entries(result.hybrid?.predictions || {}).forEach(([caseNumber, route]) => {
           const issue = state.data.issues.find(item => item.ips_case_number === caseNumber);
           if (!issue) return;
@@ -514,7 +569,7 @@
       } catch (error) {
         LLM_SLOTS.forEach(slot => { if (state.data[slot]) state.data[slot] = { ...state.data[slot], running: false }; });
       }
-      if (anyLlmRunning()) llmTimer = window.setTimeout(pollLlm, 10000);
+      if (anyPredictionRunning()) llmTimer = window.setTimeout(pollLlm, 10000);
       else renderTable();
     }
 
@@ -526,20 +581,24 @@
         const data = await response.json();
         if (!response.ok) throw new Error(data.message || `HTTP ${response.status}`);
         state.data = data;
-        const saved = localStorage.getItem(REVIEWER_KEY) || '';
+        const linked = new URLSearchParams(window.location.search).get('reviewer') || '';
+        const saved = data.reviewers.includes(linked) ? linked : localStorage.getItem(REVIEWER_KEY) || '';
+        if (saved === linked && linked) localStorage.setItem(REVIEWER_KEY, linked);
         $('#reviewer').innerHTML = '<option value="">Choose your name</option>' + data.reviewers.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('');
         $('#reviewer').value = data.reviewers.includes(saved) ? saved : '';
         const owners = [...new Set(data.issues.map(issue => issue.engineer))].sort((a, b) => a.localeCompare(b));
         $('#owner-filter').innerHTML = `<option value="">All owners</option><option value="__mine" id="mine-option">My issues</option>${owners.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('')}`;
         $('#mine-option').disabled = !reviewer();
+        if (linked && reviewer() === linked && owners.includes(linked)) $('#owner-filter').value = '__mine';
+        trackNewIssues(data.issues);
         const predicted = [...new Set(data.issues.map(issue => issue.predicted_category))].sort((a, b) => a.localeCompare(b));
         $('#category-filter').innerHTML = '<option value="">Any category</option>' + predicted.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('');
-        $('#footnote').textContent = `Weighted loading uses the ML model; LLM predictions are shown for comparison only. Reviews are saved to ${data.review_file} in the tuning project's CFE_input folder, where the weekly tuning run picks them up. Software (CIE) issues are always ICPS/Killer by rule, so they are not listed.`;
+        $('#footnote').textContent = `Weighted loading uses the ML model; the hybrid router, LLMs, and case reader are comparison-only. The case reader uses available IPS descriptions, environment details, and internal comments; attachment metadata and image descriptions are not currently collected here. Its accuracy excludes checklist outputs without a direct dashboard-category mapping. Reviews are saved to ${data.review_file} in the tuning project's CFE_input folder, where the weekly tuning run picks them up. Software (CIE) issues are always ICPS/Killer by rule, so they are not listed.`;
         $('#review-title').textContent = `Review ${data.year} predictions`;
         renderModel(); renderStats(); renderTable();
-        status.classList.remove('error'); status.textContent = `${data.issues.length} issues created in ${data.year}`;
+        status.classList.remove('error'); status.textContent = `${data.issues.length} issues created in ${data.year}${state.newCases.size ? ` · ${state.newCases.size} new` : ''}`;
         window.clearTimeout(llmTimer);
-        if (anyLlmRunning()) llmTimer = window.setTimeout(pollLlm, 10000);
+        if (anyPredictionRunning()) llmTimer = window.setTimeout(pollLlm, 10000);
       } catch (error) {
         $('#review-body').innerHTML = '';
         status.classList.add('error'); status.textContent = `Unable to load predictions: ${error.message}`;

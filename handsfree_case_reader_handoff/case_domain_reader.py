@@ -1,0 +1,321 @@
+"""
+case_domain_reader.py — classify an IPS case into a debugging-checklist domain.
+
+Standalone extract of the handsfree "case reader" (services/handsfree/case_reader.py
++ resolve_domain from services/handsfree/checklist.py). Stdlib only. You supply:
+
+  * debug_checklist.json  — the CE checklist converted to JSON (domains, descriptions,
+                            sub-categories). Get it from the handsfree team per revision.
+  * an LLM callable        — llm(prompt: str, system: str) -> str  (any model/client)
+
+Usage:
+    reader = CaseDomainReader("debug_checklist.json", llm=my_llm)
+    res = reader.classify(subject=..., description=..., env_detail={...},
+                          comments=[(ts, author_type, text), ...],
+                          attachments=[(name, uploaded_ts, subtitle), ...])
+    res["issue_domain"]        # e.g. "Connectivity"  (always a checklist tab name, or "Others")
+    res["issue_subcategory"]   # e.g. "Roaming"       ("" for domains without sub-categories)
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any, Callable
+
+# ---- caps (keep the prompt bounded on comment-heavy cases) -----------------
+MAX_SUBJECT_CHARS = 500
+MAX_DESC_CHARS = 4000
+MAX_COMMENTS = 30            # most recent N comments are kept
+MAX_COMMENT_CHARS = 1200
+MAX_ENV_ENTRIES = 25
+MAX_ENV_VALUE_CHARS = 300
+MAX_ATTACHMENTS = 25
+
+FALLBACK_DOMAIN = "Others"
+
+# Wordings seen in IPS / triage output -> checklist tab names. Extend when a
+# tab is renamed or a new synonym shows up in real cases.
+DOMAIN_ALIASES = {
+    "yb": "Yellow Bang",
+    "yb/lost": "Yellow Bang",
+    "yellow bang (yb)": "Yellow Bang",
+    "device lost": "Yellow Bang",
+    "wowlan": "WowLAN",
+    "wake on wlan": "WowLAN",
+    "p2p": "P2P (Miracast)",
+    "miracast": "P2P (Miracast)",
+    "throughput": "Performance",
+    "power consumption": "Power Consumption (MS)",
+    "sleepstudy": "Power Consumption (MS)",
+    "hang": "System Hang",
+}
+
+# Classification-only prompt. (The full handsfree reader also extracts the
+# issue time, the best log attachment, missing info and the next action;
+# those tasks were removed here. Keep the reading rules — they are what make
+# the pick follow the LATEST state of the thread.)
+PROMPT = """\
+You are an Intel Wi-Fi support engineer reviewing an IPS case. Read the ISSUE
+DESCRIPTION first, then the COMMENTS strictly in time order — later comments
+often supersede the original description (new symptoms, corrected scope).
+Comment authors tagged [Partner], [Customer], [Partner - ...] are the customer
+side; [Agent] and [FAE] are Intel. Comments starting with "[AI-Avatar" are
+automated Intel notes. [System] comments are system-generated/internal, not
+customer statements; use them as context only when they clearly record a case
+update.
+
+Your tasks:
+ 1. State the CURRENT issue under investigation in one clean paragraph
+    (the latest understanding, not necessarily the original description).
+ 2. Classify the issue into exactly ONE debugging domain from this list
+    (name must match verbatim; use "Others" when nothing fits):
+{domains_block}
+    When the chosen domain has sub-categories, also pick the ONE
+    "issue_subcategory" that fits best (empty string for other domains):
+{subcats_block}
+
+Output ONLY a valid JSON object (no markdown, no code fences):
+{{
+  "clean_description": "<one-paragraph current issue statement>",
+  "reasoning": "<1-3 sentences: which wording in the case decided the domain>",
+  "issue_domain": "<one domain name from the list, verbatim>",
+  "issue_subcategory": "<sub-category name, or ''>"
+}}
+
+=== SUBJECT ===
+{subject}
+
+=== ENVIRONMENT DETAILS (structured Q&A form filled by the customer) ===
+{env_block}
+
+=== ISSUE DESCRIPTION ===
+{description}
+
+=== COMMENTS (chronological; #1 is oldest) ===
+{comments_block}
+
+=== ATTACHMENTS ===
+{attachments_block}
+"""
+
+SYSTEM = "You are a meticulous Wi-Fi support engineer. Output strict JSON only."
+
+
+# ---------------------------------------------------------------------------
+# Checklist data + normalization
+# ---------------------------------------------------------------------------
+
+def load_checklist(path: str | Path) -> dict:
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def resolve_domain(name: Any, domains: dict) -> str:
+    """Map a free-form domain wording onto a checklist tab name.
+    exact -> alias -> substring either way -> alias-substring -> Others."""
+    raw = re.sub(r"\s+", " ", str(name or "")).strip()
+    if not raw:
+        return FALLBACK_DOMAIN
+    low = raw.lower()
+    for d in domains:
+        if d.lower() == low:
+            return d
+    if low in DOMAIN_ALIASES:
+        return DOMAIN_ALIASES[low]
+    for d in domains:
+        if d.lower() in low or low in d.lower():
+            return d
+    for alias, d in DOMAIN_ALIASES.items():
+        if alias in low:
+            return d
+    return FALLBACK_DOMAIN
+
+
+def resolve_subcategory(domain: str, name: str, domains: dict,
+                        context_text: str = "") -> str:
+    """Optional: snap the model's sub-category onto the domain's own list.
+    exact/substring name match -> keyword hit in the case text -> the
+    sub-category named like the domain -> first one. "" when the domain has
+    no sub-categories."""
+    subs = dict((domains.get(domain) or {}).get("subcategories") or {})
+    if not subs:
+        return ""
+
+    def _word(sub: str, text: str) -> bool:
+        return bool(re.search(rf"\b{re.escape(sub.lower())}\b", text))
+
+    raw = re.sub(r"\s+", " ", str(name or "")).strip().lower()
+    for sub in subs:
+        if not raw:
+            break
+        if sub.isupper():                      # acronyms: whole word only
+            if _word(sub, raw):
+                return sub
+        elif sub.lower() == raw or sub.lower() in raw or raw in sub.lower():
+            return sub
+    text = str(context_text or "").lower()
+    if text:
+        for sub in subs:
+            if sub.lower() == domain.lower():
+                continue
+            if sub.isupper():
+                if _word(sub, text):
+                    return sub
+                continue
+            root = sub.lower().rstrip("gmi")[:4] if len(sub) > 4 else sub.lower()
+            if root and root in text:
+                return sub
+    for sub in subs:
+        if sub.lower() == domain.lower():
+            return sub
+    return next(iter(subs))
+
+
+# ---------------------------------------------------------------------------
+# Input formatting (this IS the input contract — keep the shapes)
+# ---------------------------------------------------------------------------
+
+def normalize_comments(comments: Any) -> list[dict]:
+    """(ts, author_type, text) rows or dicts -> sorted [{ts, author, text}].
+    Chronological ascending; undated rows go last."""
+    rows: list[dict] = []
+    for c in (comments or []):
+        if isinstance(c, (list, tuple)) and len(c) >= 3:
+            ts, author, text = c[0], c[1], c[2]
+        elif isinstance(c, dict):
+            ts = c.get("ts") or c.get("created") or ""
+            author = c.get("author") or ""
+            text = c.get("text") or c.get("comment") or ""
+        else:
+            ts, author, text = "", "", str(c)
+        text = (str(text) if text is not None else "").strip()
+        if text:
+            rows.append({"ts": str(ts or ""), "author": str(author or ""), "text": text})
+    dated = sorted([r for r in rows if r["ts"]], key=lambda r: r["ts"])
+    return dated + [r for r in rows if not r["ts"]]
+
+
+def format_comments(rows: list[dict]) -> str:
+    if not rows:
+        return "(no comments)"
+    out = []
+    for i, r in enumerate(rows[-MAX_COMMENTS:], 1):
+        text = r["text"]
+        if len(text) > MAX_COMMENT_CHARS:
+            text = text[:MAX_COMMENT_CHARS] + " ...[truncated]"
+        who = f" [{r['author']}]" if r["author"] else ""
+        ts = f" ({r['ts']})" if r["ts"] else ""
+        out.append(f"#{i}{ts}{who}: {text}")
+    return "\n".join(out)
+
+
+def format_env_detail(env: Any) -> str:
+    """Environment Details Q&A dict -> 'Q: A' lines; empty answers skipped."""
+    if not isinstance(env, dict) or not env:
+        return "(none)"
+    out = []
+    for q, a in list(env.items())[:MAX_ENV_ENTRIES]:
+        a = str(a or "").strip()
+        if not a:
+            continue
+        if len(a) > MAX_ENV_VALUE_CHARS:
+            a = a[:MAX_ENV_VALUE_CHARS] + " ...[truncated]"
+        out.append(f"{str(q).strip()}: {a}")
+    return "\n".join(out) or "(none)"
+
+
+def format_attachments(attachments: Any) -> str:
+    """(name, uploaded_ts, subtitle) rows -> '- name | uploaded: ts | note: subtitle'."""
+    if not attachments:
+        return "(no attachments)"
+    out = []
+    for item in list(attachments)[:MAX_ATTACHMENTS]:
+        if isinstance(item, (list, tuple)):
+            name = str(item[0]) if item else ""
+            ts = str(item[1]) if len(item) > 1 and item[1] else ""
+            sub = str(item[2]) if len(item) > 2 and item[2] else ""
+        elif isinstance(item, dict):
+            name, ts, sub = (str(item.get("name") or ""), str(item.get("uploaded") or ""),
+                             str(item.get("subtitle") or ""))
+        else:
+            name, ts, sub = str(item), "", ""
+        if name:
+            out.append(f"- {name}" + (f" | uploaded: {ts}" if ts else "")
+                       + (f" | note: {sub}" if sub else ""))
+    return "\n".join(out) or "(no attachments)"
+
+
+def image_description_row(ts: str, author: str, descriptions: list[str]) -> tuple:
+    """Optional enrichment: describe screenshots embedded in a comment with a
+    vision model, then append this synthetic row to the comments list so the
+    reader 'sees' them. Same shape handsfree uses."""
+    body = " ".join(f"{i}) {d}" for i, d in enumerate(descriptions, 1))
+    return (ts, author, f"[Images embedded in the comment of {ts} by {author}] {body}")
+
+
+def extract_json(raw: str) -> dict:
+    """First {...} object in the reply (models sometimes wrap JSON in prose/fences)."""
+    m = re.search(r"\{.*\}", str(raw or ""), re.DOTALL)
+    if not m:
+        raise ValueError("no JSON object in LLM reply")
+    return json.loads(m.group(0))
+
+
+# ---------------------------------------------------------------------------
+# The reader
+# ---------------------------------------------------------------------------
+
+class CaseDomainReader:
+    def __init__(self, checklist_path: str | Path,
+                 llm: Callable[[str, str], str]):
+        self.data = load_checklist(checklist_path)
+        self.domains: dict = self.data["domains"]
+        self.llm = llm
+
+    def domains_block(self) -> str:
+        return "\n".join(
+            f"    - {name}" + (f": {d.get('description', '')}" if d.get("description") else "")
+            for name, d in self.domains.items())
+
+    def subcats_block(self) -> str:
+        return "\n".join(
+            f"      * {name}: " + "; ".join(
+                f"{sub} ({desc})" if desc else sub
+                for sub, desc in d["subcategories"].items())
+            for name, d in self.domains.items() if d.get("subcategories")) or "      (none)"
+
+    def build_prompt(self, *, subject: str = "", description: str = "",
+                     env_detail: Any = None, comments: Any = None,
+                     attachments: Any = None) -> str:
+        return PROMPT.format(
+            domains_block=self.domains_block(),
+            subcats_block=self.subcats_block(),
+            subject=(subject or "").strip()[:MAX_SUBJECT_CHARS] or "(empty)",
+            env_block=format_env_detail(env_detail),
+            description=(description or "").strip()[:MAX_DESC_CHARS] or "(empty)",
+            comments_block=format_comments(normalize_comments(comments)),
+            attachments_block=format_attachments(attachments),
+        )
+
+    def classify(self, *, subject: str = "", description: str = "",
+                 env_detail: Any = None, comments: Any = None,
+                 attachments: Any = None, snap_subcategory: bool = True) -> dict:
+        prompt = self.build_prompt(subject=subject, description=description,
+                                   env_detail=env_detail, comments=comments,
+                                   attachments=attachments)
+        raw = self.llm(prompt, SYSTEM)
+        try:
+            res = extract_json(raw)
+        except Exception as e:                       # unparseable -> Others
+            return {"issue_domain": FALLBACK_DOMAIN, "issue_subcategory": "",
+                    "clean_description": "", "reasoning": "", "error": str(e), "raw": raw}
+        domain = resolve_domain(res.get("issue_domain"), self.domains)
+        subcat = str(res.get("issue_subcategory") or "").strip()
+        if snap_subcategory:
+            subcat = resolve_subcategory(domain, subcat, self.domains,
+                                         " ".join([str(res.get("clean_description") or ""),
+                                                   description or "", subject or ""]))
+        return {"issue_domain": domain, "issue_subcategory": subcat,
+                "clean_description": str(res.get("clean_description") or "").strip(),
+                "reasoning": str(res.get("reasoning") or "").strip(), "raw": res}
