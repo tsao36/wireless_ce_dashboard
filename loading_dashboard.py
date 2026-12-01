@@ -209,7 +209,7 @@ REVIEW_SUMMARY_KEYS = (
 )
 LLM_RETRY_AFTER = timedelta(minutes=30)
 CASE_READER_CACHE_PATH = ROOT / "cache" / "case_domain_reader_predictions.json"
-CASE_READER_PROMPT_VERSION = "checklist_rev1_0_v4_next_action"
+CASE_READER_PROMPT_VERSION = "checklist_rev1_0_v5_oem_tools"
 CASE_READER_RETRY_AFTER = timedelta(minutes=30)
 CASE_READER_TIMEOUT_SECONDS = max(90.0, category_model._LLM_TIMEOUT_SECONDS)
 CASE_READER_LOCK = threading.Lock()

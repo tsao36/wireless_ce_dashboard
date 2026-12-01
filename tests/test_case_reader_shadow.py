@@ -96,6 +96,21 @@ class CaseReaderShadowAdapterTests(unittest.TestCase):
         ])
         self.assertEqual(result["action_owner"], "intel")
 
+    def test_wrt_bios_tool_function_gap_routes_to_oem_tools(self):
+        reply = json.dumps({
+            "issue_domain": "BIOS",
+            "issue_subcategory": "",
+            "clean_description": "The puncturing item is missing from the WRT BIOS tool.",
+        })
+        checklist = Path(loading_dashboard.ROOT) / "handsfree_case_reader_handoff" / "debug_checklist.json"
+        reader = CaseDomainReader(checklist, lambda _prompt, _system: reply)
+        result = reader.classify(
+            subject="[MSI][WRT][BIOS tool]WRT Puncturing check issue",
+            description="MSI cannot find the puncturing item in the WCPE view of the WRT BIOS tool.",
+            comments=[("2026-09-12 09:00", "Agent", "The function has not been added to the tool yet.")],
+        )
+        self.assertEqual(result["issue_domain"], "OEM Tools")
+
     def test_llm_transport_uses_configured_http_opener_without_openai_sdk(self):
         class FakeResponse:
             def __enter__(self):

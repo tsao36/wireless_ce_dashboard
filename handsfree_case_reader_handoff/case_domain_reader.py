@@ -78,6 +78,15 @@ Your tasks:
  2. Classify the issue into exactly ONE debugging domain from this list
     (name must match verbatim; use "Others" when nothing fits):
 {domains_block}
+    Category boundaries:
+    - OEM Tools applies when the symptom is in a named OEM/WRT debug tool or
+      a requested function is absent from that tool. ANT, DRTU, CITU, NDT,
+      GNNR, WRT BIOS tool, and WCPE belong to OEM Tools. A tool/UI limitation
+      is not BIOS merely because its name contains "BIOS".
+    - BIOS is for an in-BIOS setup item, firmware table, or runtime BIOS
+      interface defect. POST and pre-boot failures belong to UEFI.
+    - Use the reader's current thread understanding; the IPS subcategory only
+      supplies fallback context and must not override a specific reader pick.
     When the chosen domain has sub-categories, also pick the ONE
     "issue_subcategory" that fits best (empty string for other domains):
 {subcats_block}
@@ -127,33 +136,53 @@ def load_checklist(path: str | Path) -> dict:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
-def resolve_domain(name: Any, domains: dict) -> str:
+def _resolve_domain(name: Any, domains: dict) -> str:
     """Map a free-form domain wording onto a checklist tab name.
     exact -> alias -> substring either way -> alias-substring -> Others."""
     raw = re.sub(r"\s+", " ", str(name or "")).strip()
     if not raw:
         return FALLBACK_DOMAIN
     low = raw.lower()
-    for d in domains:
-        if d.lower() == low:
-            return d
+    for domain in domains:
+        if domain.lower() == low:
+            return domain
     if low in DOMAIN_ALIASES:
         return DOMAIN_ALIASES[low]
-    for d in domains:
-        if d.lower() in low or low in d.lower():
-            return d
-    for alias, d in DOMAIN_ALIASES.items():
+    for domain in domains:
+        if domain.lower() in low or low in domain.lower():
+            return domain
+    for alias, domain in DOMAIN_ALIASES.items():
         if alias in low:
-            return d
+            return domain
     return FALLBACK_DOMAIN
+
+
+def _oem_tool_issue_context(text: str) -> bool:
+    value = re.sub(r"\s+", " ", str(text or "")).strip()
+    tool = re.search(r"\b(?:ANT|DRTU|CITU|NDT|GNNR|WRT|WCPE)\b", value, re.IGNORECASE)
+    bios_tool = re.search(r"\bBIOS\s+tool\b", value, re.IGNORECASE)
+    missing_function = re.search(
+        r"(?:cannot|can't|unable|fail(?:s|ed)? to)\s+(?:find|locate|see|open|use)|"
+        r"\b(?:not\s+added|not\s+implemented|missing|absent|does not exist)\b|"
+        r"\bpunctur(?:e|ing)\b",
+        value,
+        re.IGNORECASE,
+    )
+    return bool((tool or bios_tool) and missing_function)
+
+
+def resolve_domain(name: Any, domains: dict, context_text: str = "") -> str:
+    """Normalize a reader domain and apply high-precision checklist boundaries."""
+    raw = re.sub(r"\s+", " ", str(name or "")).strip()
+    resolved = _resolve_domain(raw, domains)
+    if resolved == "BIOS" and "OEM Tools" in domains and _oem_tool_issue_context(context_text):
+        return "OEM Tools"
+    return resolved
 
 
 def resolve_subcategory(domain: str, name: str, domains: dict,
                         context_text: str = "") -> str:
-    """Optional: snap the model's sub-category onto the domain's own list.
-    exact/substring name match -> keyword hit in the case text -> the
-    sub-category named like the domain -> first one. "" when the domain has
-    no sub-categories."""
+    """Snap a model sub-category onto the domain's configured list."""
     subs = dict((domains.get(domain) or {}).get("subcategories") or {})
     if not subs:
         return ""
@@ -369,7 +398,13 @@ class CaseDomainReader:
         except Exception as e:                       # unparseable -> Others
             return {"issue_domain": FALLBACK_DOMAIN, "issue_subcategory": "",
                     "clean_description": "", "reasoning": "", "error": str(e), "raw": raw}
-        domain = resolve_domain(res.get("issue_domain"), self.domains)
+        context_text = " ".join([
+            str(res.get("clean_description") or ""),
+            description or "",
+            subject or "",
+            *[str(row.get("text") or "") for row in normalize_comments(comments)],
+        ])
+        domain = resolve_domain(res.get("issue_domain"), self.domains, context_text)
         subcat = str(res.get("issue_subcategory") or "").strip()
         if snap_subcategory:
             subcat = resolve_subcategory(domain, subcat, self.domains,
