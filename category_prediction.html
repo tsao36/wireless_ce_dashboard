@@ -247,7 +247,7 @@
       <div class="empty" id="empty" hidden></div>
       <div class="table-footer" id="table-footer" hidden><span id="showing"></span><button class="show-more" type="button" id="show-more">Show 50 more</button></div>
     </section>
-    <p class="footnote" id="footnote">Weighted loading uses reviewed categories when available and the ML model otherwise. Updating a category immediately recalculates that issue's weight and the engineer's weighted loading total. Reviews are saved to the tuning project's CFE_input folder for the next retraining cycle. Software (CIE) issues are always ICPS/Killer by rule, so they are not listed.</p>
+    <p class="footnote" id="footnote">Weighted loading uses reviewed categories when available and the ML model otherwise. Marking an issue Not wireless excludes it from prediction accuracy, training, and weighted loading. Reviews are saved to the tuning project's CFE_input folder for the next retraining cycle. Software (CIE) issues are always ICPS/Killer by rule, so they are not listed.</p>
   </main>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
@@ -305,23 +305,26 @@
       $('#scores-note').textContent = `Categories with few labeled examples score lowest; reviews in those categories help the most.${dropped.length ? ` Not enough examples to learn at all yet: ${dropped.join(', ')}.` : ''}`;
     }
 
+    const isValidWirelessReview = issue => String(issue.review?.is_valid_wireless_issue ?? '1').toLowerCase() !== '0';
+
     function renderStats() {
       const issues = state.data.issues;
       const reviewed = issues.filter(issue => issue.review);
-      const correct = reviewed.filter(issue => issue.review.verdict === 'correct').length;
+      const accuracyReviewed = reviewed.filter(isValidWirelessReview);
+      const correct = accuracyReviewed.filter(issue => issue.review.verdict === 'correct').length;
       const teamAccuracy = $('#team-accuracy');
-      const enough = reviewed.length >= MIN_REVIEWS_FOR_ACCURACY;
-      teamAccuracy.textContent = enough ? pct(correct / reviewed.length) : '–';
+      const enough = accuracyReviewed.length >= MIN_REVIEWS_FOR_ACCURACY;
+      teamAccuracy.textContent = enough ? pct(correct / accuracyReviewed.length) : '–';
       teamAccuracy.classList.toggle('pending', !enough);
       $('#team-accuracy-note').textContent = enough
-        ? `${correct} confirmed, ${reviewed.length - correct} corrected across ${plural(reviewed.length, 'reviewed issue')}.`
-        : `Shown after ${MIN_REVIEWS_FOR_ACCURACY} reviews. ${MIN_REVIEWS_FOR_ACCURACY - reviewed.length} to go.`;
+        ? `${correct} confirmed, ${accuracyReviewed.length - correct} corrected across ${plural(accuracyReviewed.length, 'valid reviewed issue')}.`
+        : `Shown after ${MIN_REVIEWS_FOR_ACCURACY} valid wireless reviews. ${Math.max(0, MIN_REVIEWS_FOR_ACCURACY - accuracyReviewed.length)} to go.`;
       const share = issues.length ? reviewed.length / issues.length : 0;
       $('#progress-fill').style.transform = `scaleX(${share})`;
       $('#progress').setAttribute('aria-valuenow', (share * 100).toFixed(0));
       $('#progress-text').innerHTML = `<strong>${reviewed.length}</strong> of ${issues.length} issues reviewed (${(share * 100).toFixed(1)}%)`;
       const trainedAt = state.data.model?.trained_at || '';
-      const pending = reviewed.filter(issue => (issue.review.reviewed_at || '').slice(0, 10) > trainedAt).length;
+      const pending = accuracyReviewed.filter(issue => (issue.review.reviewed_at || '').slice(0, 10) > trainedAt).length;
       $('#pending-text').innerHTML = pending ? `<strong>${pending}</strong> new training ${pending === 1 ? 'example' : 'examples'} waiting for the next retrain` : '';
       const counts = new Map();
       reviewed.forEach(issue => counts.set(issue.review.reviewer, (counts.get(issue.review.reviewer) || 0) + 1));
@@ -340,7 +343,8 @@
 
     function renderComparison() {
       const issues = state.data.issues;
-      const reviewed = issues.filter(issue => issue.review);
+      const reviewed = issues.filter(issue => issue.review && isValidWirelessReview(issue));
+      const excludedCount = issues.filter(issue => issue.review && !isValidWirelessReview(issue)).length;
       const mlRight = reviewed.filter(issue => issue.review.verdict === 'correct').length;
       const show = (count, total) => total >= MIN_REVIEWS_FOR_ACCURACY ? pct(count / total) : '–';
       $('#ml-acc').textContent = show(mlRight, reviewed.length);
@@ -393,7 +397,8 @@
         const same = both.filter(issue => issue.llm_category === issue.llm2_category).length;
         if (both.length) notes.push(`${llmLabel('llm')} and ${llmLabel('llm2')} agree on ${pct(same / both.length)} of the ${both.length} issues both have scored.`);
       }
-      notes.push(`Accuracy appears after ${MIN_REVIEWS_FOR_ACCURACY} reviews.`);
+      if (excludedCount) notes.push(`${plural(excludedCount, 'not-wireless issue')} excluded from all accuracy calculations.`);
+      notes.push(`Accuracy appears after ${MIN_REVIEWS_FOR_ACCURACY} valid wireless reviews.`);
       $('#compare-note').textContent = notes.join(' ');
     }
 
@@ -422,7 +427,7 @@
     function correctionControl(issue, disabled) {
       const current = issue.review?.human_category || '';
       const options = state.data.categories.map(name => `<option value="${esc(name)}"${name === current ? ' selected' : ''}>${esc(name)}</option>`).join('');
-      return `<div class="category-correction"><select class="correct-select" data-action="correct" ${disabled} aria-label="Set the correct category for case ${esc(issue.ips_case_number)}"><option value="">Choose correct category...</option>${options}</select><button class="confirm alt" type="button" data-action="update-category" ${disabled} aria-label="Update category for case ${esc(issue.ips_case_number)}">Update category</button></div>`;
+      return `<div class="category-correction"><select class="correct-select" data-action="correct" ${disabled} aria-label="Set the correct category for case ${esc(issue.ips_case_number)}"><option value="">Choose correct category...</option>${options}</select><button class="confirm alt" type="button" data-action="update-category" ${disabled} aria-label="Update category for case ${esc(issue.ips_case_number)}">Update category</button><button class="confirm alt" type="button" data-action="not-wireless" ${disabled} aria-label="Mark case ${esc(issue.ips_case_number)} as not wireless">Not wireless</button></div>`;
     }
 
     function callCell(issue) {
@@ -430,12 +435,13 @@
       const disabled = !reviewer() || busy ? 'disabled' : '';
       const correction = correctionControl(issue, disabled);
       if (issue.review) {
+        const excluded = !isValidWirelessReview(issue);
         const corrected = issue.review.verdict === 'corrected';
         const llmVerdict = LLM_SLOTS.map(slot => {
           const answer = llmAnswer(issue, slot);
           return answer ? ` · ${llmLabel(slot)} ${answer === issue.review.human_category ? 'right' : 'wrong'}` : '';
         }).join('');
-        return `<div class="call"><div class="verdict"><strong class="${corrected ? 'corrected' : ''}">${corrected ? `Corrected to ${esc(issue.review.human_category)}` : 'ML confirmed correct'}</strong><span>by ${esc(issue.review.reviewer)} · ${esc((issue.review.reviewed_at || '').slice(0, 10))}${esc(llmVerdict)}</span></div>${correction}<button class="undo" type="button" data-action="undo" ${disabled} aria-label="Undo review of case ${esc(issue.ips_case_number)}">Undo</button></div>`;
+        return `<div class="call"><div class="verdict"><strong class="${corrected || excluded ? 'corrected' : ''}">${excluded ? 'Excluded: not wireless' : corrected ? `Corrected to ${esc(issue.review.human_category)}` : 'ML confirmed correct'}</strong><span>by ${esc(issue.review.reviewer)} · ${esc((issue.review.reviewed_at || '').slice(0, 10))}${excluded ? ' · excluded from accuracy and loading' : esc(llmVerdict)}</span></div>${correction}<button class="undo" type="button" data-action="undo" ${disabled} aria-label="Undo review of case ${esc(issue.ips_case_number)}">Undo</button></div>`;
       }
       const sources = new Map([[issue.predicted_category, ['ML']]]);
       if (issue.case_reader_category) {
@@ -471,7 +477,10 @@
       const status = state.data.case_reader || {};
       const label = issue.case_reader_category || [issue.case_reader_domain, issue.case_reader_subcategory].filter(Boolean).join(' / ');
       const detail = label || (!status.enabled ? 'disabled' : status.running ? 'scoring...' : status.error ? 'unavailable' : 'not scored');
-      return `<div class="pred-line llm"><span class="pred-source">READER</span><strong>${esc(detail)}</strong>${!issue.case_reader_category && label ? '<span class="differs-tag">unmapped</span>' : ''}</div>`;
+      const confidence = Number(issue.case_reader_confidence || 0);
+      const meta = issue.case_reader_category && confidence ? ` · ${Math.round(confidence * 100)}%${issue.case_reader_refined ? ' refined' : ''}` : '';
+      const title = issue.case_reader_reasoning || (issue.case_reader_evidence || []).join(' ');
+      return `<div class="pred-line llm" title="${esc(title)}"><span class="pred-source">READER</span><strong>${esc(detail)}${esc(meta)}</strong>${!issue.case_reader_category && label ? '<span class="differs-tag">unmapped</span>' : ''}</div>`;
     }
 
     function rowHtml(issue) {
@@ -515,12 +524,17 @@
       if (row) row.outerHTML = rowHtml(issue);
     }
 
-    async function saveReview(issue, humanCategory) {
+    async function saveReview(issue, humanCategory, isValidWirelessIssue = true) {
       state.saving.add(issue.ips_case_number); updateRow(issue);
       try {
         const response = await fetch(`${API_BASE}/api/category-review`, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ips_case_number: issue.ips_case_number, human_category: humanCategory, reviewer: reviewer() }),
+          body: JSON.stringify({
+            ips_case_number: issue.ips_case_number,
+            human_category: humanCategory,
+            is_valid_wireless_issue: isValidWirelessIssue,
+            reviewer: reviewer(),
+          }),
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.message || `HTTP ${response.status}`);
@@ -535,7 +549,7 @@
         const loading = result.weighting
           ? ` ${result.weighting.engineer} loading: ${Number(result.weighting.engineer_weighted_loading).toFixed(2)}; team total: ${Number(result.weighting.overall_weighted_loading).toFixed(2)}.`
           : '';
-        showToast((humanCategory ? `Category saved. ${plural(total, 'issue')} reviewed.` : 'Review removed.') + loading);
+        showToast((!isValidWirelessIssue ? `Issue excluded from accuracy and loading.` : humanCategory ? `Category saved. ${plural(total, 'issue')} reviewed.` : 'Review removed.') + loading);
       } catch (error) {
         showToast(`Could not save: ${error.message}`);
       } finally {
@@ -576,12 +590,19 @@
               && prediction.domain === issue.case_reader_domain
               && prediction.subcategory === issue.case_reader_subcategory
               && prediction.action_owner === issue.case_reader_action_owner
-              && prediction.next_action === issue.case_reader_next_action) return;
+              && prediction.next_action === issue.case_reader_next_action
+              && prediction.confidence === issue.case_reader_confidence
+              && prediction.reasoning === issue.case_reader_reasoning
+              && prediction.refined === issue.case_reader_refined) return;
             issue.case_reader_category = prediction.category;
             issue.case_reader_domain = prediction.domain;
             issue.case_reader_subcategory = prediction.subcategory;
             issue.case_reader_action_owner = prediction.action_owner || 'unknown';
             issue.case_reader_next_action = prediction.next_action || '';
+            issue.case_reader_confidence = prediction.confidence || 0;
+            issue.case_reader_reasoning = prediction.reasoning || '';
+            issue.case_reader_evidence = prediction.evidence || [];
+            issue.case_reader_refined = Boolean(prediction.refined);
             changed.add(issue);
           });
         }
@@ -627,7 +648,7 @@
         trackNewIssues(data.issues);
         const predicted = [...new Set(data.issues.map(issue => issue.predicted_category))].sort((a, b) => a.localeCompare(b));
         $('#category-filter').innerHTML = '<option value="">Any category</option>' + predicted.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('');
-        $('#footnote').textContent = `Weighted loading uses reviewed categories when available and the ML model otherwise. Updating a category immediately recalculates the issue weight, the engineer's total, and the team total. Reader, LLM, and hybrid outputs remain comparison signals. Reviews are saved to ${data.review_file} in the tuning project's CFE_input folder. Software (CIE) issues are always ICPS/Killer by rule, so they are not listed.`;
+        $('#footnote').textContent = `Weighted loading uses reviewed categories when available and the ML model otherwise. Not wireless issues are excluded from prediction accuracy, training, and weighted loading. Other category updates immediately recalculate the issue, engineer, and team totals. Reviews are saved to ${data.review_file} in the tuning project's CFE_input folder. Software (CIE) issues are always ICPS/Killer by rule, so they are not listed.`;
         $('#review-title').textContent = `Review ${data.year} predictions`;
         renderModel(); renderStats(); renderTable();
         status.classList.remove('error'); status.textContent = `${data.issues.length} issues created in ${data.year}${state.newCases.size ? ` · ${state.newCases.size} new` : ''}`;
@@ -659,6 +680,10 @@
     const issueFor = element => state.data.issues.find(issue => issue.ips_case_number === element.closest('tr').dataset.case);
     $('#review-body').addEventListener('click', event => {
       const button = event.target.closest('button[data-action]'); if (!button) return;
+      if (button.dataset.action === 'not-wireless') {
+        saveReview(issueFor(button), '', false);
+        return;
+      }
       if (button.dataset.action === 'update-category') {
         const select = button.closest('.category-correction')?.querySelector('select[data-action="correct"]');
         if (!select?.value) { showToast('Choose the correct category first.'); return; }

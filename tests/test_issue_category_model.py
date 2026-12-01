@@ -55,6 +55,21 @@ class PredictedCategoryNormalizationTests(unittest.TestCase):
         self.assertEqual(result["category_confidence"], 1.0)
         self.assertEqual(result["issue_weight"], 2.5)
 
+    def test_non_wireless_override_has_zero_weight(self):
+        with patch.object(
+            issue_category_model, "classify_issue_title", return_value=("Connectivity", 0.8)
+        ):
+            result = issue_category_model.classify_and_weight_rows(
+                [{"ips_case_number": "00123", "title": "Non-wireless complaint", "technology": "WiFi"}],
+                model_bundle={"feature_mode": "legacy"},
+                category_weights={"connectivity": 1.9},
+                category_technology_weights={},
+                default_weight=1.0,
+                category_overrides={"123": issue_category_model.NON_WIRELESS_OVERRIDE},
+            )[0]
+        self.assertEqual(result["predicted_human_category"], "Not Wireless")
+        self.assertEqual(result["issue_weight"], 0.0)
+
     def test_jira_only_category_override_changes_weight(self):
         with patch.object(
             issue_category_model, "classify_issue_title", return_value=("Connectivity", 0.8)

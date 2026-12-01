@@ -96,6 +96,18 @@ class CaseReaderShadowAdapterTests(unittest.TestCase):
         ])
         self.assertEqual(result["action_owner"], "intel")
 
+    def test_oem_tool_subcategory_must_be_explicit_in_case_text(self):
+        reply = json.dumps({
+            "issue_domain": "OEM Tools",
+            "issue_subcategory": "GNNR",
+            "clean_description": "The puncturing function is missing from the WRT BIOS tool.",
+        })
+        checklist = Path(loading_dashboard.ROOT) / "handsfree_case_reader_handoff" / "debug_checklist.json"
+        reader = CaseDomainReader(checklist, lambda _prompt, _system: reply)
+        result = reader.classify(subject="WRT puncturing issue", description="WRT tool cannot show puncturing.")
+        self.assertEqual(result["issue_domain"], "OEM Tools")
+        self.assertEqual(result["issue_subcategory"], "")
+
     def test_wrt_bios_tool_function_gap_routes_to_oem_tools(self):
         reply = json.dumps({
             "issue_domain": "BIOS",
@@ -110,6 +122,139 @@ class CaseReaderShadowAdapterTests(unittest.TestCase):
             comments=[("2026-09-12 09:00", "Agent", "The function has not been added to the tool yet.")],
         )
         self.assertEqual(result["issue_domain"], "OEM Tools")
+
+    def test_reader_defaults_to_decision_model(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("CASE_READER_MODEL", None)
+            self.assertEqual(loading_dashboard._case_reader_model_name(), "microsoft-decision-1.1")
+
+    def test_team_loading_prefers_human_review_over_current_reader(self):
+        current = {
+            "model": "microsoft-decision-1.1",
+            "extraction_model": "gpt-5.4-mini",
+            "prompt_version": loading_dashboard.CASE_READER_PROMPT_VERSION,
+        }
+        reader_cache = {
+            "00123": {**current, "category": "Audio"},
+            "00456": {**current, "category": "OEM Tools"},
+            "00789": {**current, "category": "BIOS", "prompt_version": "stale"},
+        }
+        human_reviews = {
+            "123": {"ips_case_number": "123", "human_category": "Connectivity"},
+            "999": {"ips_case_number": "999", "human_category": "", "is_valid_wireless_issue": "0"},
+        }
+        with (
+            patch.object(loading_dashboard, "_read_json", return_value=reader_cache),
+            patch.object(loading_dashboard, "_read_category_reviews", return_value=human_reviews),
+            patch.object(loading_dashboard, "_case_reader_enabled", return_value=True),
+            patch.object(loading_dashboard, "_case_reader_model_name", return_value=current["model"]),
+            patch.object(loading_dashboard, "_case_reader_extraction_model_name", return_value=current["extraction_model"]),
+        ):
+            overrides = loading_dashboard._team_loading_category_overrides()
+        self.assertEqual(overrides, {
+            "456": "OEM Tools",
+            "123": "Connectivity",
+            "999": issue_category_model.NON_WIRELESS_OVERRIDE,
+        })
+
+    def test_high_confidence_systemone_uses_fast_path(self):
+        raw_result = {
+            "answers": {
+                "issue_domain": {"choice": "Connectivity", "confidence": 0.91, "probabilities": {}},
+                "action_owner": {"choice": "intel", "confidence": 0.9, "probabilities": {}},
+            }
+        }
+        with (
+            patch.object(loading_dashboard, "_case_reader_systemone_request", return_value=raw_result) as decision,
+            patch.object(loading_dashboard, "_case_reader_extract_evidence") as extract,
+            patch.object(loading_dashboard, "_case_reader_extraction_enabled", return_value=True),
+            patch.object(loading_dashboard, "_case_reader_refinement_threshold", return_value=0.80),
+        ):
+            result = json.loads(loading_dashboard._case_reader_systemone_llm("raw case prompt", "system"))
+        decision.assert_called_once()
+        extract.assert_not_called()
+        self.assertEqual(result["issue_domain"], "Connectivity")
+        self.assertFalse(result["refined"])
+
+    def test_low_confidence_systemone_uses_natural_language_refinement(self):
+        raw_result = {
+            "answers": {
+                "issue_domain": {"choice": "BIOS", "confidence": 0.62, "probabilities": {}},
+                "action_owner": {"choice": "intel", "confidence": 0.95, "probabilities": {}},
+            }
+        }
+        refined_result = {
+            "answers": {
+                "issue_domain": {"choice": "OEM Tools", "confidence": 0.93, "probabilities": {}},
+                "action_owner": {"choice": "intel", "confidence": 0.96, "probabilities": {}},
+            }
+        }
+        extracted = {
+            "clean_description": "The puncturing function is missing from the WRT BIOS tool.",
+            "issue_subcategory": "",
+            "evidence": ["Intel confirmed the function has not been added."],
+            "reasoning": "This is a missing tool capability, not a BIOS defect.",
+            "next_action": "Intel to provide a target version.",
+        }
+        with (
+            patch.object(loading_dashboard, "_case_reader_systemone_request", side_effect=[raw_result, refined_result]) as decision,
+            patch.object(loading_dashboard, "_case_reader_extract_evidence", return_value=extracted) as extract,
+            patch.object(loading_dashboard, "_case_reader_extraction_enabled", return_value=True),
+            patch.object(loading_dashboard, "_case_reader_refinement_threshold", return_value=0.80),
+        ):
+            result = json.loads(loading_dashboard._case_reader_systemone_llm("raw case prompt", "system"))
+
+        extract.assert_called_once_with("raw case prompt", "system")
+        self.assertEqual(decision.call_count, 2)
+        refined_state = decision.call_args_list[1].args[0]
+        self.assertIn("puncturing", refined_state["clean_description"].casefold())
+        self.assertNotIn("original_case", refined_state)
+        self.assertNotIn("case", refined_state)
+        self.assertEqual(result["issue_domain"], "OEM Tools")
+        self.assertEqual(result["clean_description"], extracted["clean_description"])
+        self.assertEqual(result["confidence"], 0.93)
+        self.assertEqual(result["next_action"], extracted["next_action"])
+
+    def test_systemone_transport_maps_choice_answers_to_reader_json(self):
+        class FakeResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def read(self):
+                return json.dumps({
+                    "model": "microsoft-decision-1.1",
+                    "answers": {
+                        "issue_domain": {"choice": "OEM Tools", "confidence": 0.93, "probabilities": {}},
+                        "issue_subcategory": {"choice": "NDT", "confidence": 0.8, "probabilities": {}},
+                        "action_owner": {"choice": "intel", "confidence": 0.9, "probabilities": {}},
+                    },
+                }).encode("utf-8")
+
+        class FakeOpener:
+            def open(self, request, timeout):
+                self.request = request
+                self.timeout = timeout
+                return FakeResponse()
+
+        opener = FakeOpener()
+        with (
+            patch.object(loading_dashboard, "_case_reader_model_name", return_value="microsoft-decision-1.1"),
+            patch.object(loading_dashboard, "_case_reader_systemone_url", return_value="https://example.test/systemone"),
+            patch.object(issue_category_model, "_DEFAULT_API_KEY", "test-key"),
+            patch.object(issue_category_model, "_HTTP_OPENER", opener),
+        ):
+            result = json.loads(loading_dashboard._case_reader_llm("case prompt", "system prompt"))
+
+        payload = json.loads(opener.request.data.decode("utf-8"))
+        self.assertEqual(payload["model"], "microsoft-decision-1.1")
+        self.assertEqual(payload["state"], {"system": "system prompt", "case": "case prompt"})
+        self.assertEqual(set(payload["questions"]), {"issue_domain", "action_owner"})
+        self.assertEqual(result["issue_domain"], "OEM Tools")
+        self.assertEqual(result["issue_subcategory"], "")
+        self.assertEqual(result["action_owner"], "intel")
 
     def test_llm_transport_uses_configured_http_opener_without_openai_sdk(self):
         class FakeResponse:

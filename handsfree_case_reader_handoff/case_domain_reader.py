@@ -214,6 +214,8 @@ def resolve_subcategory(domain: str, name: str, domains: dict,
     for sub in subs:
         if sub.lower() == domain.lower():
             return sub
+    if domain == "OEM Tools":
+        return ""
     return next(iter(subs))
 
 
@@ -406,6 +408,10 @@ class CaseDomainReader:
         ])
         domain = resolve_domain(res.get("issue_domain"), self.domains, context_text)
         subcat = str(res.get("issue_subcategory") or "").strip()
+        if domain == "OEM Tools" and subcat and not re.search(
+            rf"\b{re.escape(subcat)}\b", context_text, re.IGNORECASE
+        ):
+            subcat = ""
         if snap_subcategory:
             subcat = resolve_subcategory(domain, subcat, self.domains,
                                          " ".join([str(res.get("clean_description") or ""),
@@ -413,9 +419,19 @@ class CaseDomainReader:
         action_owner = normalize_action_owner(res.get("action_owner"))
         if action_owner == "customer":
             action_owner = "customer" if customer_is_pending(comments) else "intel"
+        try:
+            confidence = max(0.0, min(1.0, float(res.get("confidence") or 0.0)))
+        except (TypeError, ValueError):
+            confidence = 0.0
+        evidence = res.get("evidence") or []
+        if isinstance(evidence, str):
+            evidence = [evidence]
         return {"issue_domain": domain, "issue_subcategory": subcat,
                 "clean_description": str(res.get("clean_description") or "").strip(),
                 "reasoning": str(res.get("reasoning") or "").strip(),
+                "confidence": confidence,
+                "evidence": [str(item).strip() for item in evidence if str(item).strip()][:8],
                 "action_owner": action_owner,
                 "next_action": re.sub(r"\s+", " ", str(res.get("next_action") or "")).strip()[:300],
+                "refined": bool(res.get("refined")),
                 "raw": res}

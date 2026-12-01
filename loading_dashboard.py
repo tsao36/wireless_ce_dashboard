@@ -164,6 +164,7 @@ CATEGORY_REVIEW_PATH = Path(
 CATEGORY_REVIEW_COLUMNS = (
     "issue_key",
     "jira_id",
+    "is_valid_wireless_issue",
     "ips_title",
     "ips_description",
     "predicted_category",
@@ -205,11 +206,12 @@ LLM_SLOTS: dict[str, dict] = {
     for slot, path in (("llm", LLM_CACHE_PATH), ("llm2", ROOT / "cache" / "category_llm2_predictions.json"))
 }
 REVIEW_SUMMARY_KEYS = (
-    "human_category", "verdict", "llm_category", "llm2_category", "case_reader_category", "reviewer", "reviewed_at"
+    "human_category", "verdict", "llm_category", "llm2_category", "case_reader_category",
+    "is_valid_wireless_issue", "reviewer", "reviewed_at"
 )
 LLM_RETRY_AFTER = timedelta(minutes=30)
 CASE_READER_CACHE_PATH = ROOT / "cache" / "case_domain_reader_predictions.json"
-CASE_READER_PROMPT_VERSION = "checklist_rev1_0_v5_oem_tools"
+CASE_READER_PROMPT_VERSION = "checklist_rev1_0_v7_hybrid_reader"
 CASE_READER_RETRY_AFTER = timedelta(minutes=30)
 CASE_READER_TIMEOUT_SECONDS = max(90.0, category_model._LLM_TIMEOUT_SECONDS)
 CASE_READER_LOCK = threading.Lock()
@@ -798,6 +800,7 @@ def _team_loading_model_config() -> tuple[dict, tuple[dict, dict, float]] | None
 
 
 def _load_test_team_loading() -> dict:
+    _start_case_reader_backfill(_cached_category_queue())
     from offload_reporter_issues import (
         DbConnector,
         _build_combined_trial_table_data,
@@ -829,7 +832,7 @@ def _load_test_team_loading() -> dict:
                 model_path=str(ROOT / "models" / "issue_category_model.joblib"),
                 weight_map_path=str(WEIGHT_MAP_PATH),
                 model_config=model_config,
-                category_overrides=_reviewed_category_overrides(),
+                category_overrides=_team_loading_category_overrides(),
             )
         category_order = _load_weight_category_display_order(str(WEIGHT_MAP_PATH))
         categories, rows = _build_combined_trial_table_data(
@@ -968,11 +971,48 @@ def _read_category_reviews() -> dict[str, dict]:
 
 
 def _reviewed_category_overrides() -> dict[str, str]:
-    return {
-        category_model.category_override_key(review): str(review.get("human_category") or "").strip()
-        for review in _read_category_reviews().values()
-        if str(review.get("human_category") or "").strip()
-    }
+    overrides: dict[str, str] = {}
+    for review in _read_category_reviews().values():
+        key = category_model.category_override_key(review)
+        if str(review.get("is_valid_wireless_issue", "1")).strip().lower() in {"0", "false", "no"}:
+            overrides[key] = category_model.NON_WIRELESS_OVERRIDE
+            continue
+        category = str(review.get("human_category") or "").strip()
+        if category:
+            overrides[key] = category
+    return overrides
+
+
+def _team_loading_category_overrides() -> dict[str, str]:
+    """Current-reader categories for active loading; human reviews always win."""
+    overrides: dict[str, str] = {}
+    if not _case_reader_enabled():
+        return _reviewed_category_overrides()
+    cache = _read_json(CASE_READER_CACHE_PATH)
+    expected_model = _case_reader_model_name()
+    expected_extraction_model = _case_reader_extraction_model_name()
+    for issue_key, prediction in cache.items():
+        if not isinstance(prediction, dict):
+            continue
+        if prediction.get("prompt_version") != CASE_READER_PROMPT_VERSION:
+            continue
+        if prediction.get("model") != expected_model:
+            continue
+        if prediction.get("extraction_model") != expected_extraction_model:
+            continue
+        category = str(prediction.get("category") or "").strip()
+        if not category:
+            continue
+        if raw_key := str(issue_key or "").strip():
+            review = _read_category_reviews().get(raw_key) or {}
+            if str(review.get("is_valid_wireless_issue", "1")).strip().lower() in {"0", "false", "no"}:
+                continue
+        raw_key = str(issue_key or "").strip()
+        normalized_key = raw_key.lstrip("0") if raw_key.isdigit() else raw_key.upper()
+        if normalized_key:
+            overrides[normalized_key] = category
+    overrides.update(_reviewed_category_overrides())
+    return overrides
 
 
 def _write_category_reviews(reviews: dict[str, dict]) -> None:
@@ -1211,7 +1251,203 @@ def _case_reader_category(domain: str, subcategory: str) -> str | None:
 
 
 def _case_reader_model_name() -> str:
-    return os.environ.get("CASE_READER_MODEL", "").strip() or category_model.llm_model_name()
+    return os.environ.get("CASE_READER_MODEL", "").strip() or "microsoft-decision-1.1"
+
+
+def _case_reader_systemone_questions() -> dict[str, dict]:
+    checklist_path = ROOT / "handsfree_case_reader_handoff" / "debug_checklist.json"
+    domains = json.loads(checklist_path.read_text(encoding="utf-8"))["domains"]
+    return {
+        "issue_domain": {
+            "type": "choice",
+            "instructions": (
+                "Choose exactly one debugging domain for the current issue. Prefer the latest comments. "
+                "A missing function in WRT/WCPE or another OEM debug tool is OEM Tools, not BIOS."
+            ),
+            "criteria": {
+                name: str(definition.get("description") or f"The {name} debugging domain.")[:500]
+                for name, definition in domains.items()
+            },
+        },
+        "action_owner": {
+            "type": "choice",
+            "instructions": (
+                "Decide who acts next from the latest state of the thread. Customer applies only after Intel "
+                "actually asked for information, logs, reproduction, or a test and no later customer reply answered it."
+            ),
+            "criteria": {
+                "intel": "Intel must analyze supplied material, answer a question, or make the next request.",
+                "customer": "Intel already asked the customer and is waiting for a response.",
+                "unknown": "The thread does not establish who acts next.",
+            },
+        },
+    }
+
+
+def _case_reader_systemone_url() -> str:
+    configured = os.environ.get("CASE_READER_SYSTEMONE_URL", "").strip()
+    if configured:
+        return configured
+    api_root = category_model._DEFAULT_BASE_URL.split("/providers/", 1)[0]
+    return api_root.rstrip("/") + "/providers/typesafe/v1/systemone"
+
+
+def _case_reader_systemone_request(state: dict) -> dict:
+    payload = {
+        "model": _case_reader_model_name(),
+        "state": state,
+        "questions": _case_reader_systemone_questions(),
+    }
+    request = urllib.request.Request(
+        _case_reader_systemone_url(),
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {category_model._DEFAULT_API_KEY}",
+        },
+        method="POST",
+    )
+    try:
+        with category_model._HTTP_OPENER.open(request, timeout=CASE_READER_TIMEOUT_SECONDS) as response:
+            return json.loads(response.read().decode("utf-8", errors="replace"))
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Case reader SystemOne request failed (HTTP {exc.code}): {body[:200]}") from exc
+    except Exception as exc:
+        raise RuntimeError(f"Case reader SystemOne request failed ({type(exc).__name__}).") from exc
+
+
+def _case_reader_extraction_model_name() -> str:
+    return os.environ.get("CASE_READER_EXTRACT_MODEL", "").strip() or category_model.llm_model_name()
+
+
+def _case_reader_extraction_enabled() -> bool:
+    return os.environ.get("CASE_READER_EXTRACT_ENABLED", "1").strip().lower() in {"1", "true", "yes"} and bool(
+        _case_reader_extraction_model_name()
+    )
+
+
+def _case_reader_refinement_threshold() -> float:
+    try:
+        return max(0.0, min(1.0, float(os.environ.get("CASE_READER_REFINE_BELOW", "0.80"))))
+    except ValueError:
+        return 0.80
+
+
+def _case_reader_openai_llm(prompt: str, system: str, model: str) -> str:
+    api_key = category_model._DEFAULT_API_KEY
+    base_url = category_model._DEFAULT_BASE_URL.rstrip("/")
+    if not model or not api_key:
+        raise RuntimeError("Case reader extraction LLM is not configured.")
+    payload = {
+        "model": model,
+        "temperature": 0.0,
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+    }
+    for attempt in range(2):
+        request = urllib.request.Request(
+            f"{base_url}/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
+            method="POST",
+        )
+        try:
+            with category_model._HTTP_OPENER.open(request, timeout=CASE_READER_TIMEOUT_SECONDS) as response:
+                result = json.loads(response.read().decode("utf-8", errors="replace"))
+            choices = result.get("choices") or []
+            if not choices:
+                raise RuntimeError("Case reader extraction LLM returned no choices.")
+            return str((choices[0].get("message") or {}).get("content") or "")
+        except urllib.error.HTTPError as exc:
+            body = exc.read().decode("utf-8", errors="replace")
+            if attempt == 0 and exc.code == 400 and "temperature" in body.casefold():
+                payload.pop("temperature", None)
+                continue
+            raise RuntimeError(f"Case reader extraction LLM request failed (HTTP {exc.code}).") from exc
+    raise RuntimeError("Case reader extraction LLM request failed.")
+
+
+def _case_reader_extract_evidence(prompt: str, system: str) -> dict:
+    extraction_prompt = (
+        "Read the IPS case below and normalize the latest evidence for a constrained category decision. "
+        "Later comments supersede earlier statements. Return strict JSON only with these keys: "
+        'clean_description, evidence (array), issue_subcategory, reasoning, next_action, '
+        'action_owner_evidence, uncertain. '
+        "The reasoning must quote or closely paraphrase the decisive wording. Do not choose the category.\n\n"
+        f"{prompt}"
+    )
+    extraction_system = (
+        system
+        + " Extract case evidence only. Do not classify the issue or output a category. "
+        "Keep evidence concise and preserve decisive comments."
+    )
+    raw = _case_reader_openai_llm(
+        extraction_prompt,
+        extraction_system,
+        _case_reader_extraction_model_name(),
+    )
+    parsed = category_model._safe_parse_json(raw)
+    if not parsed:
+        raise RuntimeError("Case reader extraction returned invalid JSON.")
+    evidence = parsed.get("evidence") or []
+    if isinstance(evidence, str):
+        evidence = [evidence]
+    reasoning = str(parsed.get("reasoning") or "").strip()
+    normalized_evidence = [str(item).strip() for item in evidence if str(item).strip()][:8]
+    if not normalized_evidence and reasoning:
+        normalized_evidence = [reasoning]
+    return {
+        "clean_description": str(parsed.get("clean_description") or "").strip(),
+        "evidence": normalized_evidence,
+        "issue_subcategory": str(parsed.get("issue_subcategory") or "").strip(),
+        "reasoning": reasoning,
+        "next_action": str(parsed.get("next_action") or "").strip(),
+        "action_owner_evidence": str(parsed.get("action_owner_evidence") or "").strip(),
+        "uncertain": bool(parsed.get("uncertain")),
+    }
+
+
+def _case_reader_systemone_llm(prompt: str, system: str) -> str:
+    initial_state = {"system": system, "case": prompt}
+    result = _case_reader_systemone_request(initial_state)
+    answers = result.get("answers") or {}
+    issue_answer = answers.get("issue_domain") or {}
+    category = str(issue_answer.get("choice") or "Others").strip()
+    confidence = float(issue_answer.get("confidence") or 0.0)
+    extracted: dict = {}
+    if _case_reader_extraction_enabled() and (
+        category == "Others" or confidence < _case_reader_refinement_threshold()
+    ):
+        try:
+            extracted = _case_reader_extract_evidence(prompt, system)
+            refined_state = {"system": system, **extracted}
+            result = _case_reader_systemone_request(refined_state)
+            answers = result.get("answers") or {}
+            issue_answer = answers.get("issue_domain") or {}
+            category = str(issue_answer.get("choice") or category or "Others").strip()
+            confidence = float(issue_answer.get("confidence") or 0.0)
+        except Exception as exc:
+            _LOG.warning("Case reader evidence refinement failed; using fast decision: %s", exc)
+
+    owner_answer = answers.get("action_owner") or {}
+    owner = str(owner_answer.get("choice") or "unknown").strip()
+    fallback_next_action = {
+        "intel": "Intel to review the latest case material and take the next support action.",
+        "customer": "Customer to provide the information or material Intel requested.",
+        "unknown": "Review the latest thread state to establish the next action owner.",
+    }.get(owner, "Review the latest thread state to establish the next action owner.")
+    return json.dumps({
+        "clean_description": extracted.get("clean_description", ""),
+        "reasoning": extracted.get("reasoning")
+        or f"SystemOne selected {category} with confidence {confidence:.3f} from the latest case state.",
+        "evidence": extracted.get("evidence") or [],
+        "confidence": round(confidence, 4),
+        "issue_domain": category,
+        "issue_subcategory": extracted.get("issue_subcategory", ""),
+        "action_owner": owner,
+        "next_action": extracted.get("next_action") or fallback_next_action,
+        "refined": bool(extracted),
+    })
 
 
 def _case_reader_enabled() -> bool:
@@ -1220,39 +1456,9 @@ def _case_reader_enabled() -> bool:
 
 def _case_reader_llm(prompt: str, system: str) -> str:
     model = _case_reader_model_name()
-    api_key = category_model._DEFAULT_API_KEY
-    base_url = category_model._DEFAULT_BASE_URL.rstrip("/")
-    if not model or not api_key:
-        raise RuntimeError("Case reader LLM is not configured.")
-    payload = {
-        "model": model,
-        "temperature": 0.0,
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-    }
-    url = f"{base_url}/chat/completions"
-    for attempt in range(2):
-        request = urllib.request.Request(
-            url,
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
-            method="POST",
-        )
-        try:
-            with category_model._HTTP_OPENER.open(
-                request, timeout=CASE_READER_TIMEOUT_SECONDS
-            ) as response:
-                result = json.loads(response.read().decode("utf-8", errors="replace"))
-            choices = result.get("choices") or []
-            if not choices:
-                raise RuntimeError("Case reader LLM returned no choices.")
-            return str((choices[0].get("message") or {}).get("content") or "")
-        except urllib.error.HTTPError as exc:
-            body = exc.read().decode("utf-8", errors="replace")
-            if attempt == 0 and exc.code == 400 and "temperature" in body.casefold():
-                payload.pop("temperature", None)
-                continue
-            raise RuntimeError(f"Case reader LLM request failed (HTTP {exc.code}).") from exc
-    raise RuntimeError("Case reader LLM request failed.")
+    if model.casefold().startswith("microsoft-decision"):
+        return _case_reader_systemone_llm(prompt, system)
+    return _case_reader_openai_llm(prompt, system, model)
 
 
 def _get_case_reader() -> CaseDomainReader:
@@ -1279,6 +1485,7 @@ def _case_reader_payload() -> dict:
         return {
             "status": {
                 "model": _case_reader_model_name(),
+                "extraction_model": _case_reader_extraction_model_name(),
                 "enabled": _case_reader_enabled(),
                 "running": CASE_READER_STATE["running"],
                 "done": CASE_READER_STATE["done"],
@@ -1292,6 +1499,7 @@ def _case_reader_payload() -> dict:
 
 def _run_case_reader_backfill(queue: dict[str, dict]) -> None:
     model = _case_reader_model_name()
+    extraction_model = _case_reader_extraction_model_name()
     cache = _read_json(CASE_READER_CACHE_PATH)
     comment_error = ""
     try:
@@ -1318,6 +1526,7 @@ def _run_case_reader_backfill(queue: dict[str, dict]) -> None:
         if (
             cached.get("input_hash") == input_hash
             and cached.get("model") == model
+            and cached.get("extraction_model") == extraction_model
             and cached.get("prompt_version") == CASE_READER_PROMPT_VERSION
         ):
             active[case_number] = {
@@ -1326,6 +1535,10 @@ def _run_case_reader_backfill(queue: dict[str, dict]) -> None:
                 "subcategory": cached.get("subcategory", ""),
                 "action_owner": cached.get("action_owner", "unknown"),
                 "next_action": cached.get("next_action", ""),
+                "confidence": cached.get("confidence", 0.0),
+                "reasoning": cached.get("reasoning", ""),
+                "evidence": cached.get("evidence") or [],
+                "refined": bool(cached.get("refined")),
             }
         else:
             pending.append((case_number, issue, inputs, comments, input_hash))
@@ -1370,11 +1583,16 @@ def _run_case_reader_backfill(queue: dict[str, dict]) -> None:
             "subcategory": subcategory,
             "action_owner": str(result.get("action_owner") or "unknown"),
             "next_action": str(result.get("next_action") or "").strip()[:300],
+            "confidence": float(result.get("confidence") or 0.0),
+            "reasoning": str(result.get("reasoning") or "").strip()[:500],
+            "evidence": result.get("evidence") or [],
+            "refined": bool(result.get("refined")),
         }
         cache[case_number] = {
             **prediction,
             "input_hash": input_hash,
             "model": model,
+            "extraction_model": extraction_model,
             "prompt_version": CASE_READER_PROMPT_VERSION,
             "predicted_at": datetime.now().isoformat(timespec="seconds"),
         }
@@ -1731,6 +1949,10 @@ def _load_category_prediction() -> dict:
         row["case_reader_subcategory"] = case_reader.get("subcategory", "")
         row["case_reader_action_owner"] = case_reader.get("action_owner", "unknown")
         row["case_reader_next_action"] = case_reader.get("next_action", "")
+        row["case_reader_confidence"] = case_reader.get("confidence", 0.0)
+        row["case_reader_reasoning"] = case_reader.get("reasoning", "")
+        row["case_reader_evidence"] = case_reader.get("evidence") or []
+        row["case_reader_refined"] = bool(case_reader.get("refined"))
         issues.append(row)
     return {
         "year": CURRENT_YEAR,
@@ -1745,7 +1967,10 @@ def _load_category_prediction() -> dict:
     }
 
 
-def _category_review_loading_impact(issue: dict, previous_category: str, human_category: str) -> dict:
+def _category_review_loading_impact(
+    issue: dict, previous_category: str, human_category: str,
+    *, previous_valid: bool = True, current_valid: bool = True,
+) -> dict:
     model_bundle = CATEGORY_CACHE["bundle"] or category_model.load_category_model(str(CATEGORY_MODEL_PATH))
     category_weights, technology_weights, default_weight = category_model.load_weight_map(str(WEIGHT_MAP_PATH))
     row = {
@@ -1755,8 +1980,14 @@ def _category_review_loading_impact(issue: dict, previous_category: str, human_c
         "technology": issue["technology"],
         "is_field_issue": "field issue" in issue["ips_title"].casefold(),
     }
-    previous_override = str(previous_category or "").strip()
-    current_override = str(human_category or "").strip()
+    previous_override = (
+        str(previous_category or "").strip()
+        if previous_valid else category_model.NON_WIRELESS_OVERRIDE
+    )
+    current_override = (
+        str(human_category or "").strip()
+        if current_valid else category_model.NON_WIRELESS_OVERRIDE
+    )
     issue_key = category_model.category_override_key(row)
     previous = category_model.classify_and_weight_rows(
         [row], model_bundle=model_bundle, category_weights=category_weights,
@@ -1795,6 +2026,8 @@ def _save_category_review(payload: dict) -> dict:
     case_number = str(payload.get("ips_case_number") or "").strip()
     jira_id = str(payload.get("jira_id") or "").strip().upper()
     human_category = str(payload.get("human_category") or "").strip()
+    valid_raw = payload.get("is_valid_wireless_issue", True)
+    is_valid_wireless_issue = str(valid_raw).strip().lower() not in {"0", "false", "no"}
     reviewer = str(payload.get("reviewer") or "").strip()
     if case_number and case_number not in CATEGORY_CACHE["queue"]:
         _load_category_queue()
@@ -1840,7 +2073,10 @@ def _save_category_review(payload: dict) -> dict:
         reviews = _read_category_reviews()
         previous_review = reviews.get(issue_key) or {}
         previous_category = str(previous_review.get("human_category") or "").strip()
-        if not human_category:
+        previous_valid = str(previous_review.get("is_valid_wireless_issue", "1")).strip().lower() not in {
+            "0", "false", "no"
+        }
+        if not human_category and is_valid_wireless_issue:
             reviews.pop(issue_key, None)
             _write_category_reviews(reviews)
         else:
@@ -1856,8 +2092,11 @@ def _save_category_review(payload: dict) -> dict:
                 "predicted_category": issue["predicted_category"],
                 "technology": issue["technology"],
                 "human_category": human_category,
+                "is_valid_wireless_issue": "1" if is_valid_wireless_issue else "0",
                 "ips_case_number": case_number,
-                "verdict": "correct" if human_category == issue["predicted_category"] else "corrected",
+                "verdict": "excluded" if not is_valid_wireless_issue else (
+                    "correct" if human_category == issue["predicted_category"] else "corrected"
+                ),
                 "llm_category": llm["category"] if llm else "",
                 "llm2_category": llm2["category"] if llm2 else "",
                 "case_reader_category": case_reader.get("category") or "",
@@ -1866,12 +2105,19 @@ def _save_category_review(payload: dict) -> dict:
             }
             reviews[issue_key] = review
             _write_category_reviews(reviews)
-    weighting = _category_review_loading_impact(issue, previous_category, human_category)
+    weighting = _category_review_loading_impact(
+        issue,
+        previous_category,
+        human_category,
+        previous_valid=previous_valid,
+        current_valid=is_valid_wireless_issue,
+    )
+    has_review = bool(human_category) or not is_valid_wireless_issue
     return {
         "ips_case_number": case_number,
         "jira_id": jira_id,
         "issue_key": issue_key,
-        "review": {key: review[key] for key in REVIEW_SUMMARY_KEYS} if human_category else None,
+        "review": {key: review[key] for key in REVIEW_SUMMARY_KEYS} if has_review else None,
         "weighting": weighting,
     }
 
@@ -2246,13 +2492,17 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
 
 
 def _warm_caches() -> None:
-    """Pre-load the slow data at startup so the first visitor does not wait for it."""
+    """Pre-load the slow data and Reader predictions used by active loading."""
     for name, loader in (("activity workbook", _load_activity_workbook), ("category queue", _cached_category_queue)):
         try:
             loader()
             print(f"[dashboard] Warmed {name} cache.")
         except Exception as exc:
             print(f"[dashboard] Could not warm {name} cache ({type(exc).__name__}).")
+    try:
+        _start_case_reader_backfill(_cached_category_queue())
+    except Exception as exc:
+        print(f"[dashboard] Could not start case-reader backfill ({type(exc).__name__}).")
 
 
 def _start_snapshot_refresh() -> bool:

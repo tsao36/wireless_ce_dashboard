@@ -53,6 +53,7 @@ else:
 _PREDICT_BACKEND = (os.getenv("ISSUE_CATEGORY_PREDICT_BACKEND") or "ml").strip().lower()
 _LLM_TIMEOUT_SECONDS = float((os.getenv("ISSUE_CATEGORY_LLM_TIMEOUT_SEC") or "30").strip() or 30)
 PROMPT_VERSION = "v2.1.1_definitions_hierarchy"
+NON_WIRELESS_OVERRIDE = "__NOT_WIRELESS__"
 _LLM_CLIENT: Any = None
 # GNAI/ExpertGPT are Intel-internal; the corporate proxy answers them with HTTP 403.
 _HTTP_OPENER = (
@@ -1298,11 +1299,12 @@ def classify_and_weight_rows(
             category = "Field Issue"
 
         override = (category_overrides or {}).get(category_override_key(row))
+        non_wireless = override == NON_WIRELESS_OVERRIDE
         if override:
-            category = override
+            category = "Not Wireless" if non_wireless else override
             confidence = 1.0
 
-        weight = calculate_weight_for_category(
+        weight = 0.0 if non_wireless else calculate_weight_for_category(
             category,
             category_weights,
             category_technology_weights,
