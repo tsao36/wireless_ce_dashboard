@@ -211,6 +211,7 @@ REVIEW_SUMMARY_KEYS = (
 )
 LLM_RETRY_AFTER = timedelta(minutes=30)
 CASE_READER_CACHE_PATH = ROOT / "cache" / "case_domain_reader_predictions.json"
+CASE_READER_RUN_STATE_PATH = ROOT / "cache" / "case_domain_reader_run_state.json"
 CASE_READER_PROMPT_VERSION = "checklist_rev1_0_v7_hybrid_reader"
 CASE_READER_RETRY_AFTER = timedelta(minutes=30)
 CASE_READER_TIMEOUT_SECONDS = max(90.0, category_model._LLM_TIMEOUT_SECONDS)
@@ -223,6 +224,7 @@ CASE_READER_STATE: dict = {
     "error": "",
     "failed_at": None,
     "predictions": {},
+    "queue_signature": "",
 }
 _CASE_READER: CaseDomainReader | None = None
 _CASE_READER_INSTANCE_LOCK = threading.Lock()
@@ -1480,6 +1482,56 @@ def _save_case_reader_cache(cache: dict[str, dict]) -> None:
     os.replace(temp_path, CASE_READER_CACHE_PATH)
 
 
+def _save_case_reader_run_state() -> None:
+    payload = {
+        "queue_signature": CASE_READER_STATE["queue_signature"],
+        "checked_at": datetime.now().isoformat(timespec="seconds"),
+    }
+    temp_path = CASE_READER_RUN_STATE_PATH.with_suffix(".tmp")
+    temp_path.write_text(json.dumps(payload), encoding="utf-8")
+    os.replace(temp_path, CASE_READER_RUN_STATE_PATH)
+
+
+def _hydrate_case_reader_cache(queue: dict[str, dict], queue_signature: str) -> bool:
+    run_state = _read_json(CASE_READER_RUN_STATE_PATH)
+    if run_state.get("queue_signature") != queue_signature:
+        return False
+    cache = _read_json(CASE_READER_CACHE_PATH)
+    model = _case_reader_model_name()
+    extraction_model = _case_reader_extraction_model_name()
+    predictions: dict[str, dict] = {}
+    for case_number in queue:
+        cached = cache.get(case_number) or {}
+        if (
+            cached.get("model") != model
+            or cached.get("extraction_model") != extraction_model
+            or cached.get("prompt_version") != CASE_READER_PROMPT_VERSION
+        ):
+            return False
+        predictions[case_number] = {
+            "category": cached.get("category"),
+            "domain": cached.get("domain", ""),
+            "subcategory": cached.get("subcategory", ""),
+            "action_owner": cached.get("action_owner", "unknown"),
+            "next_action": cached.get("next_action", ""),
+            "confidence": cached.get("confidence", 0.0),
+            "reasoning": cached.get("reasoning", ""),
+            "evidence": cached.get("evidence") or [],
+            "refined": bool(cached.get("refined")),
+        }
+    with CASE_READER_LOCK:
+        CASE_READER_STATE.update(
+            running=False,
+            done=len(queue),
+            total=len(queue),
+            failed=0,
+            error="",
+            predictions=predictions,
+            queue_signature=queue_signature,
+        )
+    return True
+
+
 def _case_reader_payload() -> dict:
     with CASE_READER_LOCK:
         return {
@@ -1618,17 +1670,56 @@ def _run_case_reader_backfill(queue: dict[str, dict]) -> None:
     finally:
         with CASE_READER_LOCK:
             CASE_READER_STATE["running"] = False
+            completed_cleanly = CASE_READER_STATE["failed"] == 0
         _save_case_reader_cache(cache)
+        if completed_cleanly:
+            _save_case_reader_run_state()
+        else:
+            CASE_READER_RUN_STATE_PATH.unlink(missing_ok=True)
 
 
-def _start_case_reader_backfill(queue: dict[str, dict]) -> None:
+def _case_reader_queue_signature(queue: dict[str, dict]) -> str:
+    source = {
+        "cases": {
+            case_number: {
+                "title": issue.get("ips_title", ""),
+                "technology": issue.get("technology", ""),
+                "status": issue.get("ips_status", ""),
+                "engineer": issue.get("engineer", ""),
+                "details_hash": _detail_hash(CATEGORY_CACHE["details"].get(case_number, "")),
+            }
+            for case_number, issue in sorted(queue.items())
+        },
+        "model": _case_reader_model_name(),
+        "extraction_model": _case_reader_extraction_model_name(),
+        "prompt_version": CASE_READER_PROMPT_VERSION,
+        "refine_below": _case_reader_refinement_threshold(),
+    }
+    return hashlib.sha256(json.dumps(source, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _start_case_reader_backfill(queue: dict[str, dict], *, force: bool = False) -> None:
     if not _case_reader_enabled() or not queue or not _case_reader_model_name():
+        return
+    queue_signature = _case_reader_queue_signature(queue)
+    if not force and _hydrate_case_reader_cache(queue, queue_signature):
         return
     with CASE_READER_LOCK:
         failed_at = CASE_READER_STATE["failed_at"]
-        if CASE_READER_STATE["running"] or (failed_at and datetime.now() - failed_at < CASE_READER_RETRY_AFTER):
+        if CASE_READER_STATE["running"]:
             return
-        CASE_READER_STATE.update(running=True, done=0, total=len(queue), failed=0, error="", predictions={})
+        if not force and CASE_READER_STATE["queue_signature"] == queue_signature:
+            return
+        if failed_at and datetime.now() - failed_at < CASE_READER_RETRY_AFTER:
+            return
+        CASE_READER_STATE.update(
+            running=True,
+            done=0,
+            total=len(queue),
+            failed=0,
+            error="",
+            queue_signature=queue_signature,
+        )
     threading.Thread(target=_run_case_reader_backfill, args=(dict(queue),), daemon=True).start()
 
 
@@ -1734,7 +1825,8 @@ def _load_category_queue() -> dict[str, dict]:
 
 def _refresh_category_queue() -> None:
     try:
-        _load_category_queue()
+        queue = _load_category_queue()
+        _start_case_reader_backfill(queue, force=True)
     except Exception as exc:
         print(f"[dashboard] Category queue refresh failed ({type(exc).__name__}); keeping previous data.")
     finally:

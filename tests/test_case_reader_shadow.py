@@ -123,6 +123,61 @@ class CaseReaderShadowAdapterTests(unittest.TestCase):
         )
         self.assertEqual(result["issue_domain"], "OEM Tools")
 
+    def test_case_reader_backfill_does_not_restart_for_unchanged_page_refresh(self):
+        queue = {"123": {"ips_title": "Wi-Fi disconnect", "technology": "WiFi", "ips_status": "Open"}}
+        state = {
+            "running": False,
+            "done": 1,
+            "total": 1,
+            "failed": 0,
+            "error": "",
+            "failed_at": None,
+            "predictions": {"123": {"category": "Connectivity"}},
+            "queue_signature": "",
+        }
+        with (
+            patch.dict(loading_dashboard.CASE_READER_STATE, state, clear=True),
+            patch.object(loading_dashboard, "_case_reader_enabled", return_value=True),
+            patch.object(loading_dashboard, "_case_reader_model_name", return_value="microsoft-decision-1.1"),
+            patch.object(loading_dashboard, "_case_reader_extraction_model_name", return_value="gpt-5.4-mini"),
+            patch.object(loading_dashboard, "_case_reader_refinement_threshold", return_value=0.8),
+            patch.object(loading_dashboard.threading, "Thread") as thread,
+        ):
+            loading_dashboard._start_case_reader_backfill(queue)
+            self.assertTrue(loading_dashboard.CASE_READER_STATE["queue_signature"])
+            thread.reset_mock()
+            loading_dashboard.CASE_READER_STATE["running"] = False
+            loading_dashboard._start_case_reader_backfill(queue)
+            thread.assert_not_called()
+            self.assertEqual(
+                loading_dashboard.CASE_READER_STATE["predictions"],
+                {"123": {"category": "Connectivity"}},
+            )
+
+    def test_case_reader_backfill_hydrates_valid_run_state_after_restart(self):
+        queue = {"123": {"ips_title": "Wi-Fi disconnect", "technology": "WiFi", "ips_status": "Open"}}
+        state = {
+            "running": False,
+            "done": 0,
+            "total": 0,
+            "failed": 0,
+            "error": "",
+            "failed_at": None,
+            "predictions": {},
+            "queue_signature": "",
+        }
+        with (
+            patch.dict(loading_dashboard.CASE_READER_STATE, state, clear=True),
+            patch.object(loading_dashboard, "_case_reader_enabled", return_value=True),
+            patch.object(loading_dashboard, "_case_reader_model_name", return_value="microsoft-decision-1.1"),
+            patch.object(loading_dashboard, "_hydrate_case_reader_cache", return_value=True) as hydrate,
+            patch.object(loading_dashboard.threading, "Thread") as thread,
+        ):
+            loading_dashboard._start_case_reader_backfill(queue)
+            hydrate.assert_called_once()
+            thread.assert_not_called()
+            self.assertFalse(loading_dashboard.CASE_READER_STATE["running"])
+
     def test_reader_defaults_to_decision_model(self):
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("CASE_READER_MODEL", None)
