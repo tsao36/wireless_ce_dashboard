@@ -23,7 +23,7 @@ from pathlib import Path
 from dotenv import dotenv_values
 
 LOG = logging.getLogger("smtp_mailer")
-SMTP_KEYS = ("SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_FROM", "SMTP_SECURITY")
+SMTP_KEYS = ("SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASS", "SMTP_PASSWORD", "SMTP_FROM", "SMTP_SECURITY")
 DEFAULT_ENV_FILE = Path(__file__).resolve().parent / ".env"
 
 
@@ -49,7 +49,16 @@ def load_smtp_settings(
         )
         for key in SMTP_KEYS
     }
-    if bool(settings["SMTP_USER"]) != bool(settings["SMTP_PASS"]):
+    if not allow_environment_override and ("SMTP_PASS" in file_values or "SMTP_PASSWORD" in file_values):
+        settings["SMTP_PASS"] = str(file_values.get("SMTP_PASS") or "").strip()
+        settings["SMTP_PASSWORD"] = str(file_values.get("SMTP_PASSWORD") or "").strip()
+    legacy_password = settings["SMTP_PASS"]
+    preferred_password = settings["SMTP_PASSWORD"]
+    if legacy_password and preferred_password and legacy_password != preferred_password:
+        raise ValueError("SMTP_PASS and SMTP_PASSWORD must match when both are set.")
+    settings["SMTP_PASS"] = preferred_password or legacy_password
+    settings["SMTP_PASSWORD"] = settings["SMTP_PASS"]
+    if bool(settings["SMTP_USER"]) != bool(settings["SMTP_PASSWORD"]):
         raise ValueError(
             "SMTP_USER and SMTP_PASS must be set together: set both for an authenticated relay, or neither for an unauthenticated one."
         )

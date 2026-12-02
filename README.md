@@ -68,20 +68,30 @@ The category review page can run the checklist-based case reader alongside ML, t
    SMTP_HOST=smtp.example.com
    SMTP_PORT=587
    SMTP_USER=your-account@example.com
-   SMTP_PASS=replace-with-secret
+   SMTP_PASSWORD=replace-with-secret
    SMTP_FROM=your-account@example.com
    ```
+   `SMTP_PASS` remains supported as a backwards-compatible alias when `SMTP_PASSWORD` is not set.
+
    | Setting | Required | Notes |
    |---|---|---|
    | `SMTP_HOST` | Yes | SMTP relay host name. |
    | `SMTP_PORT` | No | Defaults to `587`. |
-   | `SMTP_USER` / `SMTP_PASS` | Together or not at all | Set both for an authenticated relay, or leave both empty for an unauthenticated internal relay. Setting only one stops the run with a clear error. |
+   | `SMTP_USER` / `SMTP_PASSWORD` | Together or not at all | Set both for an authenticated relay, or leave both empty for an unauthenticated internal relay. `SMTP_PASS` is accepted as an alias. |
    | `SMTP_FROM` | Yes | Sender address the relay allows this account to send as. |
    | `SMTP_SECURITY` | No | `starttls` (default), `ssl` (default for port 465), or `none` (unauthenticated internal relay only; not allowed with a login). TLS always verifies the server certificate. |
    | `CATEGORY_REMINDER_CC`, `CATEGORY_PREDICTION_URL` | No | Comma-separated CC list; page link used in the emails. |
 2. Restrict `.env` so only the account that runs the scheduled task (and administrators) can read it.
 
-**Precedence:** saved `.env` values are authoritative, including intentionally blank `SMTP_USER` and `SMTP_PASS`. Stale process or terminal `SMTP_*` variables are ignored unless a caller explicitly passes `allow_environment_override=True`. This prevents an old interactive shell or scheduled-task environment from replacing updated credentials. Keep `SMTP_*` unset in Task Scheduler and system services as a defense in depth.
+**Precedence:** saved `.env` values are authoritative, including intentionally blank `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_PASS`. Stale process or terminal `SMTP_*` variables are ignored unless a caller explicitly passes `allow_environment_override=True`. This prevents an old interactive shell or scheduled-task environment from replacing updated credentials. Keep `SMTP_*` unset in Task Scheduler and system services as a defense in depth.
+
+**Loading-quality notification:** `send_notification.py` accepts the JSON payload documented in the monitoring request, renders one Outlook-oriented inline-styled issue card per array entry with Jinja2, and sends the result through `smtp_mailer.py`. A payload with no issues (or `items_count: 0`) is a successful no-op and does not connect to SMTP. The loading-quality monitor calls the same builder automatically for anomaly emails.
+
+```cmd
+python -m pip install -r requirements.txt
+python send_notification.py --payload cache\notification_payload.json --dry-run --output-html cache\notification_preview.html
+python send_notification.py --payload cache\notification_payload.json --to you@example.com
+```
 
 **Deploy / restart:** the reminder runs as a separate process each time, so editing `.env` takes effect on the next run; no service restart is needed. `run_category_review_reminder.bat` changes to the project folder before starting Python, so `.env` is always found. Register it in Task Scheduler with *Start in* set to the project folder (for example weekly on Monday morning). Logs go to `logs\category_review_reminder_*.log`; the password is never logged.
 

@@ -72,8 +72,18 @@ class SmtpSettingsTests(unittest.TestCase):
         self.assertEqual(settings["SMTP_PORT"], 587)
         self.assertEqual(settings["SMTP_USER"], "bot@example.com")
         self.assertEqual(settings["SMTP_PASS"], self.FAKE_SECRET)
+        self.assertEqual(settings["SMTP_PASSWORD"], self.FAKE_SECRET)
         self.assertEqual(settings["SMTP_FROM"], "bot@example.com")
         self.assertEqual(settings["SMTP_SECURITY"], "starttls")
+
+    def test_loads_smtp_password_alias(self):
+        path = self.env_file(
+            f"SMTP_HOST=smtp.example.com\nSMTP_USER=bot@example.com\n"
+            f"SMTP_PASSWORD={self.FAKE_SECRET}\nSMTP_FROM=bot@example.com\n"
+        )
+        settings = smtp_mailer.load_smtp_settings(path, environ={})
+        self.assertEqual(settings["SMTP_PASSWORD"], self.FAKE_SECRET)
+        self.assertEqual(settings["SMTP_PASS"], self.FAKE_SECRET)
 
     def test_environment_values_do_not_override_saved_env_file(self):
         path = self.env_file("SMTP_HOST=smtp.example.com\nSMTP_FROM=bot@example.com\n")

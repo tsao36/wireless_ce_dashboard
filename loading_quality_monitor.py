@@ -21,6 +21,7 @@ from typing import Any
 
 from dotenv import load_dotenv
 
+from send_notification import build_notification_message
 from smtp_mailer import load_smtp_settings, require_sending_settings, send_messages
 
 ROOT = Path(__file__).resolve().parent
@@ -638,9 +639,6 @@ def _email_html(lines: list[str]) -> str:
 
 
 def _email_report(report: dict[str, Any], recipients: list[str], *, supervisor: str = "") -> None:
-    settings = load_smtp_settings()
-    require_sending_settings(settings)
-    owner = _text((report.get("findings") or [{}])[0].get("owner")) or "Unassigned"
     findings = list(report.get("findings", []))
     reviews = list(report.get("ai_review", []))
     grouped: dict[tuple[str, str], dict[str, Any]] = {}
@@ -648,84 +646,68 @@ def _email_report(report: dict[str, Any], recipients: list[str], *, supervisor: 
         grouped.setdefault(_email_issue_key(finding), {"findings": [], "reviews": []})["findings"].append(finding)
     for review in reviews:
         grouped.setdefault(_email_issue_key(review), {"findings": [], "reviews": []})["reviews"].append(review)
+    if not grouped:
+        LOG.info("No loading-quality findings require email; no message sent.")
+        return
 
-    snapshot = _text(report.get("snapshot_generated_at")) or "(unknown)"
-    lines = [
-        "Wireless CE Loading Quality Review / Loading 品質檢查",
-        f"Owner / 負責人: {owner} | Status / 狀態: {report['status'].upper()}",
-        f"Snapshot / 資料時間: {snapshot} | Items to review / 待確認: {len(grouped)}",
-        "Please verify the items below before relying on the loading data. / 請先確認下列項目，再使用 loading 資料。",
-        "",
-    ]
+    settings = load_smtp_settings()
+    require_sending_settings(settings)
+    owner = _text((report.get("findings") or [{}])[0].get("owner")) or "Unassigned"
     dashboard_url = _text(os.environ.get("LOADING_QUALITY_DASHBOARD_URL")) or DEFAULT_BUG_DASHBOARD_URL
-    for (_kind, _identity), issue in grouped.items():
+    issues = []
+    for issue in grouped.values():
         issue_findings = issue["findings"]
-        primary = issue_findings[0] if issue_findings else {}
-        severity = _text(primary.get("severity") or "warning").upper()
+        primary = issue_findings[0] if issue_findings else (issue["reviews"][0] if issue["reviews"] else {})
         identifiers = _email_identifiers(primary)
-        lines.extend([
-            f"Issue {' / '.join(identifiers)} [{severity}]",
-            f"Identifiers / 識別碼: {'; '.join(identifiers)}",
-        ])
-        if primary.get("title"):
-            lines.append(f"Title / 標題: {primary.get('title')}")
-        category = _text(primary.get("category")) or "unclassified / 未分類"
-        weight = primary.get("issue_weight", "missing / 缺少")
-        lines.extend([
-            f"Category / 分類: {category} | Weight / 權重: {weight}",
-            "",
-            "Why flagged / 通知原因:",
-        ])
-        seen_messages: set[str] = set()
-        for finding in issue_findings:
-            message_text = _text(finding.get("message")) or "This loading item requires review."
-            if message_text not in seen_messages:
-                lines.append(f"- {message_text}")
-                seen_messages.add(message_text)
-            chinese_problem, _chinese_impact, _chinese_action = _finding_chinese_details(finding)
-            lines.append(f"- {chinese_problem}")
-        chinese_problem, chinese_impact, chinese_action = _finding_chinese_details(primary)
-        del chinese_problem
-        lines.extend([
-            "Impact / 可能影響:",
-            f"- Category, count, or weight may be inaccurate. / {chinese_impact}",
-            "Action / 建議處理:",
-            f"- Open the issue, confirm the actual problem and status, then verify category and weight. / {chinese_action}",
-        ])
-        for review in issue["reviews"]:
-            recommendation = _text(review.get("recommendation")) or "investigate"
-            confidence = review.get("confidence")
-            confidence_text = f" ({float(confidence):.0%})" if isinstance(confidence, (int, float)) else ""
-            reason = _text(review.get("reason")) or "The deterministic signals require review."
-            lines.extend([
-                "AI review / AI 判讀:",
-                f"- {recommendation.upper()}{confidence_text}: {reason} / AI 僅供參考，請人工確認。",
-            ])
-        source_url = _text(primary.get("source_url"))
-        lines.append("Links / 相關連結:")
-        if re.match(r"^https://[^/]+", source_url, re.IGNORECASE):
-            lines.append(f"- Open source issue / 開啟來源問題: {source_url}")
-        lines.extend([
-            f"- Open bug dashboard / 開啟問題儀表板: {dashboard_url}",
-            "",
-        ])
+        primary_id = next((value for value in identifiers if value.startswith("IPS ")), identifiers[0])
+        jira_id = next((value for value in identifiers if value.startswith("Jira ")), "")
+        english_reasons = list(dict.fromkeys(
+            _text(finding.get("message")) or "This loading item requires review."
+            for finding in issue_findings
+        ))
+        chinese_reasons = list(dict.fromkeys(_finding_chinese_details(finding)[0] for finding in issue_findings))
+        _problem, chinese_impact, chinese_action = _finding_chinese_details(primary)
+        review = issue["reviews"][0] if issue["reviews"] else {}
+        confidence = review.get("confidence")
+        confidence_text = f"{float(confidence):.0%}" if isinstance(confidence, (int, float)) else _text(confidence)
+        issues.append({
+            "id": primary_id,
+            "jira_id": jira_id,
+            "status_tag": _text(primary.get("severity") or "warning").upper(),
+            "title": _text(primary.get("title")) or "(no title)",
+            "category": _text(primary.get("category")) or "unclassified / 未分類",
+            "weight": primary.get("issue_weight") if primary.get("issue_weight") is not None else "missing / 缺少",
+            "flagged_reasons": {
+                "en": "; ".join(english_reasons) or "This loading item requires review.",
+                "zh": "; ".join(chinese_reasons) or "此 loading 項目需要確認。",
+            },
+            "impact_action": {
+                "impact": f"Category, count, or weight may be inaccurate. / {chinese_impact}",
+                "action": f"Open the issue, confirm the actual problem and status, then verify category and weight. / {chinese_action}",
+            },
+            "ai_review": {
+                "confidence": confidence_text,
+                "en": _text(review.get("reason")) or "The deterministic signals require human review.",
+            },
+            "links": {
+                "source_issue": _text(primary.get("source_url")),
+                "dashboard": dashboard_url,
+            },
+        })
 
-    lines.extend([
-        "AI checks / AI 檢查條件:",
-        f"- {'; '.join(AI_REVIEW_CRITERIA)}",
-        "- AI recommendations require human verification. / AI 建議仍需人工確認。",
-        "",
-    ])
-
-    message = EmailMessage()
-    message["Subject"] = f"[Action Required] Wireless CE loading quality / 需要確認: {owner}"
-    message["From"] = settings["SMTP_FROM"]
-    unique_recipients = list(dict.fromkeys(address.strip() for address in recipients if "@" in address.strip()))
-    message["To"] = ", ".join(unique_recipients)
-    if supervisor and supervisor.casefold() not in {address.casefold() for address in unique_recipients}:
-        message["Cc"] = supervisor
-    message.set_content("\n".join(lines))
-    message.add_alternative(_email_html(lines), subtype="html")
+    payload = {
+        "owner_name": owner,
+        "status": _text(report.get("status")) or "ERROR",
+        "items_count": len(issues),
+        "snapshot_time": _text(report.get("snapshot_generated_at")) or "(unknown)",
+        "issues": issues,
+    }
+    message = build_notification_message(
+        payload,
+        recipients,
+        sender=settings["SMTP_FROM"],
+        cc=[supervisor] if supervisor else [],
+    )
     send_messages([message], settings)
 
 

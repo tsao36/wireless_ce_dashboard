@@ -1,6 +1,7 @@
 # Wireless CE Team Dashboard Dependencies
 psycopg2-binary
 python-dotenv
+Jinja2
 msal
 jira
 requests
