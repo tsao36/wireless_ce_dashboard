@@ -59,6 +59,12 @@ INTEL_ASK_RE = re.compile(
     r"(?i)\?|\b(?:please|kindly|could you|can you|would you|we(?:'d| would)? need|"
     r"need(?:ed)?|request(?:ing|ed)?|let us know|a?waiting for)\b"
 )
+CUSTOMER_COMMITMENT_RE = re.compile(
+    r"(?i)\b(?:continue(?:s|d)? tracking|continu(?:e|ing) to (?:track|test|retest)|"
+    r"will (?:keep you posted|provide|send|update|retest|test|follow up)|"
+    r"(?:we|i)(?:'ll| will) (?:retest|test|follow up|update)|plan(?:ning)? to (?:retest|test)|"
+    r"awaiting (?:the )?(?:retest|test) result)\b"
+)
 
 # Classification prompt plus the latest-thread next-action owner. Keep the
 # reading rules aligned with handsfree: later comments supersede earlier ones.
@@ -282,14 +288,18 @@ def customer_is_pending(comments: Any) -> bool:
     jira_rows = [row for row in rows if row["author"].strip().lower().startswith("jira ")]
     authoritative_rows = jira_rows or rows
     request_index = latest_intel_request_index(authoritative_rows)
-    if request_index is None:
-        return False
     latest_customer_index = max(
         (index for index, row in enumerate(authoritative_rows)
          if row["author"].strip().lower().startswith(CUSTOMER_AUTHOR_PREFIXES)),
         default=-1,
     )
-    return request_index > latest_customer_index
+    if request_index is not None and request_index > latest_customer_index:
+        return True
+    return (
+        bool(authoritative_rows)
+        and latest_customer_index == len(authoritative_rows) - 1
+        and bool(CUSTOMER_COMMITMENT_RE.search(authoritative_rows[-1]["text"]))
+    )
 
 
 def format_comments(rows: list[dict]) -> str:
@@ -423,8 +433,10 @@ class CaseDomainReader:
                                          " ".join([str(res.get("clean_description") or ""),
                                                    description or "", subject or ""]))
         action_owner = normalize_action_owner(res.get("action_owner"))
-        if action_owner == "customer":
-            action_owner = "customer" if customer_is_pending(comments) else "intel"
+        if customer_is_pending(comments):
+            action_owner = "customer"
+        elif action_owner == "customer":
+            action_owner = "intel"
         try:
             confidence = max(0.0, min(1.0, float(res.get("confidence") or 0.0)))
         except (TypeError, ValueError):

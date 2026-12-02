@@ -3,7 +3,7 @@ import os
 import unittest
 from datetime import datetime
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import loading_dashboard
 import issue_category_model
@@ -96,6 +96,24 @@ class CaseReaderShadowAdapterTests(unittest.TestCase):
             ("2026-10-01T09:00:00", "Agent", "Investigating with the driver team."),
         ])
         self.assertEqual(result["action_owner"], "intel")
+
+    def test_customer_commitment_to_retest_makes_customer_pending(self):
+        reply = json.dumps({
+            "issue_domain": "Yellow Bang",
+            "action_owner": "unknown",
+            "next_action": "Review the latest thread state.",
+        })
+        checklist = Path(loading_dashboard.ROOT) / "handsfree_case_reader_handoff" / "debug_checklist.json"
+        reader = CaseDomainReader(checklist, lambda _prompt, _system: reply)
+        comments = [
+            ("2026-11-17T08:31:55", "Partner", "We are continuing to track this issue and awaiting for retest result from QA."),
+            ("2026-11-30T09:09:15", "Partner", "Continue tracking this issue in the 3rd run. Will keep you posted if there are test updates."),
+        ]
+
+        result = reader.classify(comments=comments)
+
+        self.assertTrue(loading_dashboard.customer_is_pending(comments))
+        self.assertEqual(result["action_owner"], "customer")
 
     def test_jira_comments_are_authoritative_for_ownership(self):
         reply = json.dumps({
@@ -262,17 +280,116 @@ class CaseReaderShadowAdapterTests(unittest.TestCase):
             {"jira_id": "WIFI-9", "ips_case_number": ""},
         ]}]
         with patch.object(loading_dashboard, "_case_reader_payload", return_value={
-            "predictions": {"123": {
-                "action_owner": "customer",
-                "next_action": "Customer to upload WRT logs.",
-            }}
+            "predictions": {
+                "123": {
+                    "action_owner": "customer",
+                    "next_action": "Customer to upload WRT logs.",
+                },
+                "WIFI-9": {
+                    "action_owner": "intel",
+                    "next_action": "Intel to investigate the firmware error.",
+                },
+            }
         }):
             enriched = loading_dashboard._attach_team_loading_ownership(rows)
         self.assertEqual(enriched[0]["issue_details"][0]["action_owner"], "customer")
         self.assertEqual(enriched[0]["issue_details"][0]["next_action"], "Customer to upload WRT logs.")
         self.assertEqual(enriched[0]["issue_details"][0]["ownership_source"], "case_reader")
-        self.assertEqual(enriched[0]["issue_details"][1]["action_owner"], "")
-        self.assertEqual(enriched[0]["issue_details"][1]["ownership_source"], "")
+        self.assertEqual(enriched[0]["issue_details"][1]["action_owner"], "intel")
+        self.assertEqual(enriched[0]["issue_details"][1]["next_action"], "Intel to investigate the firmware error.")
+        self.assertEqual(enriched[0]["issue_details"][1]["ownership_source"], "case_reader")
+
+    def test_jira_assignment_ownership_uses_external_then_internal_assignee(self):
+        customer = loading_dashboard._jira_assignment_ownership({
+            "jira_external_assignee": "Customer User",
+            "jira_assignee": "Intel Engineer",
+        })
+        engineer = loading_dashboard._jira_assignment_ownership({
+            "jira_external_assignee": "NA",
+            "jira_assignee": "Intel Engineer",
+        })
+
+        self.assertEqual(customer["action_owner"], "customer")
+        self.assertEqual(engineer["action_owner"], "intel")
+
+    def test_jira_comment_ownership_tracks_latest_request_and_reply(self):
+        pending_customer = loading_dashboard._jira_comment_ownership([
+            ("2026-12-01T10:00:00Z", "Jira Agent", "Please provide the reproduction logs."),
+        ])
+        pending_engineer = loading_dashboard._jira_comment_ownership([
+            ("2026-12-01T10:00:00Z", "Jira Agent", "Please provide the reproduction logs."),
+            ("2026-12-02T10:00:00Z", "Jira Customer", "Logs are attached."),
+        ])
+
+        self.assertEqual(pending_customer["action_owner"], "customer")
+        self.assertEqual(pending_engineer["action_owner"], "intel")
+
+    def test_jira_comment_ownership_falls_back_when_reader_is_unknown(self):
+        rows = [{"issue_details": [{"jira_id": "WIFI-9", "ips_case_number": ""}]}]
+        with (
+            patch.object(loading_dashboard, "_case_reader_payload", return_value={
+                "predictions": {"WIFI-9": {"action_owner": "unknown"}}
+            }),
+            patch.object(loading_dashboard, "_read_json", side_effect=lambda path: (
+                {"WIFI-9": {
+                    "action_owner": "customer",
+                    "next_action": "Customer to respond in Jira.",
+                }} if path == loading_dashboard.JIRA_OWNERSHIP_CACHE_PATH else {}
+            )),
+        ):
+            enriched = loading_dashboard._attach_team_loading_ownership(rows)
+
+        issue = enriched[0]["issue_details"][0]
+        self.assertEqual(issue["action_owner"], "customer")
+        self.assertEqual(issue["next_action"], "Customer to respond in Jira.")
+        self.assertEqual(issue["ownership_source"], "jira_comments")
+
+    def test_team_loading_case_reader_queue_includes_jira_only_issues(self):
+        rows = [{
+            "name": "Frank Lee",
+            "issue_details": [{
+                "source_type": "jira",
+                "ips_case_number": "",
+                "jira_id": "WIFI-975208",
+                "ips_title": "WiFi firmware error",
+                "issue_status": "Open",
+                "created": "2026-11-09",
+                "technology": "WiFi",
+                "category": "YB/Lost",
+            }],
+        }]
+
+        queue = loading_dashboard._team_loading_case_reader_queue({}, rows)
+
+        self.assertEqual(queue["WIFI-975208"]["engineer"], "Frank Lee")
+        self.assertEqual(queue["WIFI-975208"]["jira_id"], "WIFI-975208")
+        self.assertEqual(queue["WIFI-975208"]["ips_case_number"], "")
+        self.assertEqual(queue["WIFI-975208"]["ips_title"], "WiFi firmware error")
+
+    def test_case_reader_backfill_only_fetches_numeric_ips_comments(self):
+        reader = Mock()
+        reader.classify.return_value = {
+            "issue_domain": "Yellow Bang",
+            "action_owner": "intel",
+            "confidence": 0.9,
+        }
+        queue = {
+            "123": {"ips_case_number": "123", "ips_title": "IPS issue", "jira_id": ""},
+            "WIFI-9": {"ips_case_number": "", "ips_title": "Jira issue", "jira_id": "WIFI-9"},
+        }
+        with (
+            patch.object(loading_dashboard, "_read_json", return_value={}),
+            patch.object(loading_dashboard, "_fetch_case_reader_comments", return_value={}) as ips_comments,
+            patch.object(loading_dashboard, "_fetch_case_reader_jira_comments", return_value={}),
+            patch.object(loading_dashboard, "_get_case_reader", return_value=reader),
+            patch.object(loading_dashboard, "_save_case_reader_cache"),
+            patch.object(loading_dashboard, "_save_case_reader_run_state"),
+            patch.object(loading_dashboard, "_read_category_reviews", return_value={}),
+        ):
+            loading_dashboard._run_case_reader_backfill(queue)
+
+        ips_comments.assert_called_once_with(["123"])
+        self.assertEqual(reader.classify.call_count, 2)
 
     def test_snapshot_response_attaches_reader_ownership(self):
         rows = [{"issue_details": [{"ips_case_number": "123"}]}]

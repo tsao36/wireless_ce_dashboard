@@ -535,14 +535,19 @@
             return `<a href="${esc(`${jiraBaseUrl}/browse/${encodeURIComponent(jiraKey)}`)}" target="_blank" rel="noopener noreferrer">${esc(identifier)}</a>`;
           }).join(' · ');
           const weight = issue.issue_weight == null ? 'Weight not saved' : `Weight ${weightNumber(issue.issue_weight)}`;
+          const sourceStatus = String(issue.issue_status || '').trim();
           const ownership = issue.action_owner === 'customer' ? 'Customer pending'
             : issue.action_owner === 'intel' ? 'Engineer pending'
-            : issue.source_type === 'hsd' ? '' : 'Status unavailable';
+            : issue.action_owner === 'unknown' ? 'Ownership unknown'
+            : 'Ownership unknown';
           const ownershipClass = issue.action_owner === 'customer' ? 'customer'
             : issue.action_owner === 'intel' ? '' : 'unknown';
-          const ownershipBadge = ownership
-            ? `<span class="ownership-status ${ownershipClass}" title="${esc(issue.next_action || 'Reader ownership has not been scored yet')}">${esc(ownership)}</span>`
-            : '';
+          const ownershipTitle = issue.next_action || (
+            sourceStatus
+              ? `Current ${issue.source_type === 'jira' ? 'Jira' : 'IPS'} status: ${sourceStatus}. Who must act next is not available.`
+              : 'Who must act next is not available.'
+          );
+          const ownershipBadge = `<span class="ownership-status ${ownershipClass}" title="${esc(ownershipTitle)}">${esc(ownership)}</span>`;
           const availableCategories = [...new Set([...currentSnapshot.categories, category].filter(Boolean))].sort((left, right) => left.localeCompare(right));
           const correctionKey = issue.ips_case_number || issue.jira_id;
           const correction = correctionKey && issue.source_type !== 'hsd'

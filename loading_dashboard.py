@@ -36,7 +36,11 @@ load_dotenv(ROOT / ".env", override=False)
 
 from APIs import Sherlock
 import issue_category_model as category_model
-from handsfree_case_reader_handoff.case_domain_reader import CaseDomainReader
+from handsfree_case_reader_handoff.case_domain_reader import (
+    CaseDomainReader,
+    customer_is_pending,
+    normalize_comments,
+)
 from yearly_issue_dashboard import (
     aggregate_yearly_records,
     closed_unpromoted_ips_records,
@@ -214,7 +218,11 @@ REVIEW_SUMMARY_KEYS = (
 LLM_RETRY_AFTER = timedelta(minutes=30)
 CASE_READER_CACHE_PATH = ROOT / "cache" / "case_domain_reader_predictions.json"
 CASE_READER_RUN_STATE_PATH = ROOT / "cache" / "case_domain_reader_run_state.json"
-CASE_READER_PROMPT_VERSION = "checklist_rev1_0_v8_jira_authoritative"
+JIRA_OWNERSHIP_CACHE_PATH = ROOT / "cache" / "jira_ownership_predictions.json"
+JIRA_OWNERSHIP_REFRESH_SECONDS = 600
+JIRA_OWNERSHIP_LOCK = threading.Lock()
+JIRA_OWNERSHIP_STATE: dict[str, object] = {"running": False, "keys": "", "last_started": 0.0}
+CASE_READER_PROMPT_VERSION = "checklist_rev1_0_v9_customer_commitment"
 CASE_READER_RETRY_AFTER = timedelta(minutes=30)
 CASE_READER_TIMEOUT_SECONDS = max(90.0, category_model._LLM_TIMEOUT_SECONDS)
 CASE_READER_LOCK = threading.Lock()
@@ -806,21 +814,143 @@ def _team_loading_model_config() -> tuple[dict, tuple[dict, dict, float]] | None
 def _attach_team_loading_ownership(rows: list[dict]) -> list[dict]:
     reader_predictions = dict(_case_reader_payload()["predictions"])
     disk_predictions = _read_json(CASE_READER_CACHE_PATH)
-    for case_number, prediction in disk_predictions.items():
-        if case_number not in reader_predictions:
-            reader_predictions[case_number] = prediction
+    for key, prediction in disk_predictions.items():
+        if key not in reader_predictions:
+            reader_predictions[key] = prediction
+    jira_predictions = _read_json(JIRA_OWNERSHIP_CACHE_PATH)
     for row in rows:
         for issue in row.get("issue_details") or []:
-            case_number = str(issue.get("ips_case_number") or "").strip()
-            prediction = reader_predictions.get(case_number) or {}
+            ips_case_number = str(issue.get("ips_case_number") or "").strip()
+            jira_id = str(issue.get("jira_id") or "").strip()
+            prediction = reader_predictions.get(ips_case_number) or reader_predictions.get(jira_id) or {}
+            ownership_source = "case_reader" if prediction else ""
+            if not ips_case_number and str(prediction.get("action_owner") or "").strip() in {"", "unknown"}:
+                jira_prediction = jira_predictions.get(jira_id) or {}
+                if jira_prediction:
+                    prediction = jira_prediction
+                    ownership_source = "jira_comments"
+                else:
+                    assignment_prediction = _jira_assignment_ownership(issue)
+                    if assignment_prediction:
+                        prediction = assignment_prediction
+                        ownership_source = "jira_assignment"
             issue["action_owner"] = str(prediction.get("action_owner") or "").strip()
             issue["next_action"] = str(prediction.get("next_action") or "").strip()[:300]
-            issue["ownership_source"] = "case_reader" if prediction else ""
+            issue["ownership_source"] = ownership_source
     return rows
 
 
+def _jira_assignment_ownership(issue: dict) -> dict[str, str]:
+    external_assignee = str(issue.get("jira_external_assignee") or "").strip()
+    assignee = str(issue.get("jira_assignee") or "").strip()
+    if external_assignee and external_assignee.upper() != "NA":
+        return {
+            "action_owner": "customer",
+            "next_action": f"{external_assignee} to take the next Jira action.",
+        }
+    if assignee and assignee.upper() != "NA":
+        return {
+            "action_owner": "intel",
+            "next_action": f"{assignee} to take the next Jira action.",
+        }
+    return {}
+
+
+def _jira_comment_ownership(comments: list[tuple[str, str, str]]) -> dict[str, str]:
+    rows = [row for row in normalize_comments(comments) if row["author"].lower().startswith("jira ")]
+    if not rows:
+        return {}
+    if customer_is_pending(rows):
+        return {
+            "action_owner": "customer",
+            "next_action": "Customer to respond to the latest Jira request.",
+        }
+    latest_author = rows[-1]["author"].strip().casefold()
+    if latest_author.startswith("jira customer") or latest_author.startswith("jira agent"):
+        return {
+            "action_owner": "intel",
+            "next_action": "Intel to review the latest Jira update and take the next action.",
+        }
+    return {}
+
+
+def _run_team_loading_jira_ownership(jira_by_key: dict[str, str]) -> None:
+    try:
+        comments_by_key = _fetch_case_reader_jira_comments(jira_by_key)
+        existing = _read_json(JIRA_OWNERSHIP_CACHE_PATH)
+        updated = dict(existing)
+        for key, comments in comments_by_key.items():
+            ownership = _jira_comment_ownership(comments)
+            if ownership:
+                updated[key] = {
+                    **ownership,
+                    "ownership_source": "jira_comments",
+                    "updated_at": datetime.now().isoformat(timespec="seconds"),
+                }
+        JIRA_OWNERSHIP_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = JIRA_OWNERSHIP_CACHE_PATH.with_suffix(".tmp")
+        temp_path.write_text(json.dumps(updated, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(temp_path, JIRA_OWNERSHIP_CACHE_PATH)
+    finally:
+        with JIRA_OWNERSHIP_LOCK:
+            JIRA_OWNERSHIP_STATE["running"] = False
+
+
+def _start_team_loading_jira_ownership(rows: list[dict]) -> None:
+    jira_by_key = {
+        str(issue.get("jira_id") or "").strip(): str(issue.get("jira_id") or "").strip()
+        for row in rows
+        for issue in row.get("issue_details") or []
+        if not str(issue.get("ips_case_number") or "").strip()
+        and str(issue.get("jira_id") or "").strip()
+    }
+    if not jira_by_key or not Sherlock.Jira.server or not Sherlock.Jira.username or not Sherlock.Jira.password:
+        return
+    keys = json.dumps(sorted(jira_by_key), separators=(",", ":"))
+    now = datetime.now().timestamp()
+    with JIRA_OWNERSHIP_LOCK:
+        if JIRA_OWNERSHIP_STATE["running"]:
+            return
+        if (
+            JIRA_OWNERSHIP_STATE["keys"] == keys
+            and now - float(JIRA_OWNERSHIP_STATE["last_started"]) < JIRA_OWNERSHIP_REFRESH_SECONDS
+        ):
+            return
+        JIRA_OWNERSHIP_STATE.update(running=True, keys=keys, last_started=now)
+    threading.Thread(
+        target=_run_team_loading_jira_ownership,
+        args=(jira_by_key,),
+        daemon=True,
+    ).start()
+
+
+def _team_loading_case_reader_queue(base_queue: dict[str, dict], rows: list[dict]) -> dict[str, dict]:
+    queue = dict(base_queue)
+    for row in rows:
+        engineer = str(row.get("name") or "").strip() or "Unassigned"
+        for issue in row.get("issue_details") or []:
+            if str(issue.get("ips_case_number") or "").strip():
+                continue
+            jira_id = str(issue.get("jira_id") or "").strip()
+            if not jira_id:
+                continue
+            queue[jira_id] = {
+                "ips_case_number": "",
+                "ips_title": str(issue.get("ips_title") or "").strip(),
+                "ips_url": "",
+                "ips_status": str(issue.get("issue_status") or "").strip(),
+                "jira_id": jira_id,
+                "engineer": engineer,
+                "created": str(issue.get("created") or "").strip(),
+                "technology": str(issue.get("technology") or "").strip(),
+                "predicted_category": str(issue.get("category") or "").strip(),
+                "confidence": 0.0,
+                "ml_secondary_category": None,
+            }
+    return queue
+
+
 def _load_test_team_loading() -> dict:
-    _start_case_reader_backfill(_cached_category_queue())
     from offload_reporter_issues import (
         DbConnector,
         _build_combined_trial_table_data,
@@ -871,6 +1001,9 @@ def _load_test_team_loading() -> dict:
         else:
             connection.close()
 
+    case_reader_queue = _team_loading_case_reader_queue(_cached_category_queue(), rows)
+    _start_case_reader_backfill(case_reader_queue)
+    _start_team_loading_jira_ownership(rows)
     return {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "categories": categories,
@@ -1700,7 +1833,8 @@ def _run_case_reader_backfill(queue: dict[str, dict]) -> None:
     cache = _read_json(CASE_READER_CACHE_PATH)
     comment_errors = []
     try:
-        comments_by_case = _fetch_case_reader_comments(list(queue))
+        ips_case_numbers = [key for key in queue if key.isdigit()]
+        comments_by_case = _fetch_case_reader_comments(ips_case_numbers)
     except Exception as exc:
         comments_by_case = {}
         comment_errors.append(f"IPS comments unavailable ({type(exc).__name__})")

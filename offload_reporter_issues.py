@@ -2454,6 +2454,10 @@ def _get_unpromoted_ips_rows_for_weighting(
     ips_status_expr = "ips_status" if _has(columns, "ips_status") else "NULL"
     ips_sub_status_raw_expr = "ips_sub_status" if _has(columns, "ips_sub_status") else "NULL"
     jira_status_expr = "jira_status" if _has(columns, "jira_status") else "NULL"
+    jira_assignee_expr = "jira_assignee" if _has(columns, "jira_assignee") else "NULL"
+    jira_external_assignee_expr = (
+        "jira_external_assignee" if _has(columns, "jira_external_assignee") else "NULL"
+    )
     hsd_status_reason_expr = "hsd_status_reason" if _has(columns, "hsd_status_reason") else "NULL"
     if _has(columns, "technology"):
         technology_expr = "technology"
@@ -2491,6 +2495,9 @@ def _get_unpromoted_ips_rows_for_weighting(
             MAX(COALESCE(title, '')) AS title,
             MAX(COALESCE(technology::text, '')) AS technology,
             MAX(COALESCE(customer::text, '')) AS customer,
+            MAX(COALESCE(ips_status::text, '')) AS issue_status,
+            MAX(COALESCE(jira_assignee::text, '')) AS jira_assignee,
+            MAX(COALESCE(jira_external_assignee::text, '')) AS jira_external_assignee,
             BOOL_OR(COALESCE(is_field_issue, FALSE)) AS is_field_issue,
                         BOOL_OR(COALESCE(is_stale, FALSE)) AS is_stale,
                         BOOL_OR(COALESCE(is_close_pending, FALSE)) AS is_close_pending,
@@ -2517,6 +2524,9 @@ def _get_unpromoted_ips_rows_for_weighting(
             MAX(COALESCE(title, '')) AS title,
             MAX(COALESCE(technology::text, '')) AS technology,
             MAX(COALESCE(customer::text, '')) AS customer,
+            MAX(COALESCE(jira_status::text, '')) AS issue_status,
+            MAX(COALESCE(jira_assignee::text, '')) AS jira_assignee,
+            MAX(COALESCE(jira_external_assignee::text, '')) AS jira_external_assignee,
             BOOL_OR(COALESCE(is_field_issue, FALSE)) AS is_field_issue,
             FALSE AS is_stale,
             FALSE AS is_close_pending,
@@ -2541,6 +2551,9 @@ def _get_unpromoted_ips_rows_for_weighting(
             MAX(COALESCE(title, '')) AS title,
             MAX(COALESCE(technology::text, '')) AS technology,
             MAX(COALESCE(customer::text, '')) AS customer,
+            MAX(COALESCE(hsd_status_reason::text, '')) AS issue_status,
+            MAX(COALESCE(jira_assignee::text, '')) AS jira_assignee,
+            MAX(COALESCE(jira_external_assignee::text, '')) AS jira_external_assignee,
             BOOL_OR(COALESCE(is_field_issue, FALSE)) AS is_field_issue,
             FALSE AS is_stale,
             FALSE AS is_close_pending,
@@ -2584,6 +2597,8 @@ def _get_unpromoted_ips_rows_for_weighting(
                 {ips_status_expr} AS ips_status,
                 {ips_sub_status_raw_expr} AS ips_sub_status,
                 {jira_status_expr} AS jira_status,
+                {jira_assignee_expr} AS jira_assignee,
+                {jira_external_assignee_expr} AS jira_external_assignee,
                 {hsd_status_reason_expr} AS hsd_status_reason,
                 {hsd_id_expr} AS hsd_id,
                 {technology_expr} AS technology,
@@ -2759,6 +2774,9 @@ def _build_weighted_summary(
             "hsd_id": str(row.get("hsd_id") or "").strip(),
             "jira_id": str(row.get("jira_id") or "").strip(),
             "customer": str(row.get("customer") or "").strip(),
+            "issue_status": str(row.get("issue_status") or "").strip(),
+            "jira_assignee": str(row.get("jira_assignee") or "").strip(),
+            "jira_external_assignee": str(row.get("jira_external_assignee") or "").strip(),
             "created": created,
         })
 
