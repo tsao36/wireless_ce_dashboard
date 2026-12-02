@@ -97,6 +97,41 @@ class CaseReaderShadowAdapterTests(unittest.TestCase):
         ])
         self.assertEqual(result["action_owner"], "intel")
 
+    def test_jira_comments_are_authoritative_for_ownership(self):
+        reply = json.dumps({
+            "issue_domain": "Connectivity",
+            "action_owner": "customer",
+            "next_action": "Intel to continue Jira investigation.",
+        })
+        checklist = Path(loading_dashboard.ROOT) / "handsfree_case_reader_handoff" / "debug_checklist.json"
+        reader = CaseDomainReader(checklist, lambda _prompt, _system: reply)
+        result = reader.classify(comments=[
+            ("2026-12-02T09:00:00", "Jira Agent", "We are investigating this with the driver team."),
+            ("2026-10-01T10:00:00", "Agent", "Please upload the requested logs."),
+        ])
+        self.assertEqual(result["action_owner"], "intel")
+
+    def test_jira_comment_fetch_maps_reporter_and_adf_body(self):
+        issue = {"fields": {"reporter": {"accountId": "customer-1"}}}
+        comments = {"comments": [
+            {
+                "created": "2026-12-02T10:00:00.000+0000",
+                "author": {"accountId": "engineer-1"},
+                "body": {"type": "doc", "content": [{"type": "paragraph", "text": "Driver fix is ready."}]},
+            },
+            {
+                "created": "2026-12-02T09:00:00.000+0000",
+                "author": {"accountId": "customer-1"},
+                "body": {"type": "doc", "content": [{"type": "paragraph", "text": "Please continue."}]},
+            },
+        ]}
+        with patch.object(loading_dashboard, "_jira_api_json", side_effect=[issue, comments]):
+            result = loading_dashboard._fetch_case_reader_jira_comments({"123": "CIE-1"})
+        self.assertEqual(result["123"], [
+            ("2026-12-02T10:00:00.000+0000", "Jira Agent", "Driver fix is ready."),
+            ("2026-12-02T09:00:00.000+0000", "Jira Customer", "Please continue."),
+        ])
+
     def test_oem_tool_subcategory_must_be_explicit_in_case_text(self):
         reply = json.dumps({
             "issue_domain": "OEM Tools",
@@ -133,6 +168,7 @@ class CaseReaderShadowAdapterTests(unittest.TestCase):
             "Frank Lee",
             datetime(2026, 11, 26),
             "Software",
+            "CIE-15847",
         )]
         cache = {
             "model_mtime": loading_dashboard.CATEGORY_MODEL_PATH.stat().st_mtime,
@@ -155,6 +191,7 @@ class CaseReaderShadowAdapterTests(unittest.TestCase):
 
         self.assertIn("1039136", queue)
         self.assertEqual(queue["1039136"]["technology"], "Software")
+        self.assertEqual(queue["1039136"]["jira_id"], "CIE-15847")
         self.assertEqual(queue["1039136"]["predicted_category"], "ICPS/Killer")
         self.assertEqual(queue["1039136"]["confidence"], 1.0)
         fetch_details.assert_called_once_with(["1039136"])

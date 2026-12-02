@@ -52,8 +52,8 @@ DOMAIN_ALIASES = {
     "hang": "System Hang",
 }
 
-INTEL_AUTHOR_PREFIXES = ("agent", "fae")
-CUSTOMER_AUTHOR_PREFIXES = ("partner", "customer")
+INTEL_AUTHOR_PREFIXES = ("agent", "fae", "jira agent")
+CUSTOMER_AUTHOR_PREFIXES = ("partner", "customer", "jira customer")
 AI_NOTE_MARKER = "[AI-Avatar"
 INTEL_ASK_RE = re.compile(
     r"(?i)\?|\b(?:please|kindly|could you|can you|would you|we(?:'d| would)? need|"
@@ -67,8 +67,11 @@ You are an Intel Wi-Fi support engineer reviewing an IPS case. Read the ISSUE
 DESCRIPTION first, then the COMMENTS strictly in time order — later comments
 often supersede the original description (new symptoms, corrected scope).
 Comment authors tagged [Partner], [Customer], [Partner - ...] are the customer
-side; [Agent] and [FAE] are Intel. Comments starting with "[AI-Avatar" are
-automated Intel notes. [System] comments are system-generated/internal, not
+side; [Agent] and [FAE] are Intel. Jira comments are tagged [Jira Customer]
+when written by the Jira reporter and [Jira Agent] otherwise. When Jira
+comments exist, treat that Jira thread as the authoritative final status for
+ownership and next action, even when older IPS comments suggest something else.
+Comments starting with "[AI-Avatar" are automated Intel notes. [System] comments are system-generated/internal, not
 customer statements; use them as context only when they clearly record a case
 update.
 
@@ -90,7 +93,8 @@ Your tasks:
     When the chosen domain has sub-categories, also pick the ONE
     "issue_subcategory" that fits best (empty string for other domains):
 {subcats_block}
- 3. From the LATEST state of the thread, state the next action and its owner.
+ 3. From the authoritative thread, state the next action and its owner. Jira
+    comments, when present, supersede IPS comments for this decision.
     "action_owner" is "intel" when Intel must act next, or "customer" ONLY
     after an Intel comment has asked the customer for logs, information, repro,
     or a test and no later customer reply answers it. Use "unknown" only when
@@ -273,13 +277,15 @@ def latest_intel_request_index(comments: Any) -> int | None:
 
 
 def customer_is_pending(comments: Any) -> bool:
-    """True only when the latest relevant handoff is an Intel request."""
+    """True only when the latest authoritative handoff is an Intel request."""
     rows = normalize_comments(comments)
-    request_index = latest_intel_request_index(rows)
+    jira_rows = [row for row in rows if row["author"].strip().lower().startswith("jira ")]
+    authoritative_rows = jira_rows or rows
+    request_index = latest_intel_request_index(authoritative_rows)
     if request_index is None:
         return False
     latest_customer_index = max(
-        (index for index, row in enumerate(rows)
+        (index for index, row in enumerate(authoritative_rows)
          if row["author"].strip().lower().startswith(CUSTOMER_AUTHOR_PREFIXES)),
         default=-1,
     )

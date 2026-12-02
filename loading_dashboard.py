@@ -67,6 +67,8 @@ ACTIVITY_CHECK_SECONDS = 60
 ACTIVITY_WORKBOOK_CACHE_PATH = ROOT / "cache" / "CFE work overview.xlsx"
 ACTIVITY_WORKBOOK_REFRESH_HOURS = float(os.environ.get("CFE_ACTIVITY_WORKBOOK_REFRESH_HOURS", "6"))
 PRIZE_ALBUM_STATE_PATH = ROOT / "cache" / "prize_album_state.json"
+PRIZE_LIKES_PATH = ROOT / "cache" / "prize_likes.json"
+PRIZE_LIKES_LOCK = threading.Lock()
 # Only local copies can be served by the static handler; resolving a UNC path is a slow network call.
 BLOCKED_STATIC_PATHS = {
     path.resolve()
@@ -212,7 +214,7 @@ REVIEW_SUMMARY_KEYS = (
 LLM_RETRY_AFTER = timedelta(minutes=30)
 CASE_READER_CACHE_PATH = ROOT / "cache" / "case_domain_reader_predictions.json"
 CASE_READER_RUN_STATE_PATH = ROOT / "cache" / "case_domain_reader_run_state.json"
-CASE_READER_PROMPT_VERSION = "checklist_rev1_0_v7_hybrid_reader"
+CASE_READER_PROMPT_VERSION = "checklist_rev1_0_v8_jira_authoritative"
 CASE_READER_RETRY_AFTER = timedelta(minutes=30)
 CASE_READER_TIMEOUT_SECONDS = max(90.0, category_model._LLM_TIMEOUT_SECONDS)
 CASE_READER_LOCK = threading.Lock()
@@ -911,17 +913,59 @@ def _read_json(path: Path) -> dict:
         return {}
 
 
-def _prize_photo_payload() -> dict:
+def _prize_like_counts() -> dict[str, int]:
+    state = _read_json(PRIZE_LIKES_PATH)
+    counts = state.get("counts") or {}
+    return {
+        str(photo_id): max(0, int(value or 0))
+        for photo_id, value in counts.items()
+        if str(photo_id).strip()
+    }
+
+
+def _prize_photo_payload(voter_id: str = "") -> dict:
     state = _read_json(PRIZE_ALBUM_STATE_PATH)
     photo_ids = [str(value or "").strip() for value in state.get("photo_ids", []) if str(value or "").strip()]
     image_urls = [str(value or "").strip() for value in state.get("photo_urls", []) if str(value or "").strip()]
+    likes = _read_json(PRIZE_LIKES_PATH)
+    voters = likes.get("voters") or {}
     return {
         "photo_ids": photo_ids,
         "image_urls": image_urls,
         "photo_count": len(image_urls),
+        "like_counts": _prize_like_counts(),
+        "liked_photo_id": str((voters or {}).get(str(voter_id)) or "") if voter_id else "",
         "last_checked_at": str(state.get("last_checked_at") or "").strip(),
         "album_url": os.environ.get("PRIZE_ALBUM_URL", "https://photos.app.goo.gl/nGhPx6gMRjqmHste7"),
     }
+
+
+def _save_prize_like(photo_id: str, voter_id: str) -> dict:
+    photo_id = str(photo_id or "").strip()
+    voter_id = str(voter_id or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{12,128}", voter_id):
+        raise ValueError("Invalid voter id.")
+    album_state = _read_json(PRIZE_ALBUM_STATE_PATH)
+    valid_photo_ids = {str(value or "").strip() for value in album_state.get("photo_ids", [])}
+    if photo_id not in valid_photo_ids:
+        raise ValueError("Prize photo is not in the current album.")
+    with PRIZE_LIKES_LOCK:
+        state = _read_json(PRIZE_LIKES_PATH)
+        counts = dict(state.get("counts") or {})
+        voters = dict(state.get("voters") or {})
+        previous = str(voters.get(voter_id) or "")
+        if previous and int(counts.get(previous) or 0) > 0:
+            counts[previous] = int(counts.get(previous) or 0) - 1
+        if previous == photo_id:
+            voters.pop(voter_id, None)
+        else:
+            counts[photo_id] = int(counts.get(photo_id) or 0) + 1
+            voters[voter_id] = photo_id
+        PRIZE_LIKES_PATH.parent.mkdir(parents=True, exist_ok=True)
+        temp_path = PRIZE_LIKES_PATH.with_suffix(".tmp")
+        temp_path.write_text(json.dumps({"counts": counts, "voters": voters}, ensure_ascii=False), encoding="utf-8")
+        os.replace(temp_path, PRIZE_LIKES_PATH)
+    return _prize_photo_payload(voter_id)
 
 
 def _file_date(path: Path) -> str:
@@ -1209,6 +1253,91 @@ def _fetch_case_reader_comments(case_numbers: list[str]) -> dict[str, list[tuple
             continue
         timestamp = created.isoformat(sep=" ") if isinstance(created, datetime) else str(created or "")
         comments.setdefault(key, []).append((timestamp, str(author_type or ""), text))
+    return comments
+
+
+def _jira_comment_text(value: object) -> str:
+    """Flatten a Jira comment body, including Atlassian document format payloads."""
+    if isinstance(value, str):
+        return _strip_html(value)
+    if isinstance(value, list):
+        return " ".join(filter(None, (_jira_comment_text(item) for item in value)))
+    if not isinstance(value, dict):
+        return str(value or "").strip()
+    direct = str(value.get("text") or "").strip()
+    children = _jira_comment_text(value.get("content")) if value.get("content") else ""
+    return " ".join(filter(None, (direct, children)))
+
+
+def _jira_comment_author(author: dict, reporter: dict) -> str:
+    """Map Jira identities to the case reader's customer/Intel author types."""
+    reporter_ids = {
+        str(reporter.get(key) or "").strip().casefold()
+        for key in ("accountId", "name", "key", "emailAddress", "displayName")
+        if str(reporter.get(key) or "").strip()
+    }
+    author_ids = {
+        str(author.get(key) or "").strip().casefold()
+        for key in ("accountId", "name", "key", "emailAddress", "displayName")
+        if str(author.get(key) or "").strip()
+    }
+    return "Jira Customer" if reporter_ids.intersection(author_ids) else "Jira Agent"
+
+
+def _jira_api_json(path: str) -> dict:
+    username = str(Sherlock.Jira.username or "").strip()
+    password = str(Sherlock.Jira.password or "").strip()
+    server = str(Sherlock.Jira.server or "").rstrip("/")
+    if not server or not username or not password:
+        raise RuntimeError("Jira credentials are missing.")
+    token = base64.b64encode(f"{username}:{password}".encode("utf-8")).decode("ascii")
+    request = urllib.request.Request(
+        f"{server}/{path.lstrip('/')}",
+        headers={"Accept": "application/json", "Authorization": f"Basic {token}"},
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def _fetch_case_reader_jira_comments(jira_by_case: dict[str, str]) -> dict[str, list[tuple[str, str, str]]]:
+    """Fetch recent Jira comments, tagged by whether the author is the reporter."""
+    comments: dict[str, list[tuple[str, str, str]]] = {}
+
+    def fetch(item: tuple[str, str]) -> tuple[str, list[tuple[str, str, str]], Exception | None]:
+        case_number, jira_id = item
+        try:
+            issue_path = f"rest/api/3/issue/{quote(jira_id, safe='')}?fields=reporter"
+            issue = _jira_api_json(issue_path)
+            reporter = (issue.get("fields") or {}).get("reporter") or {}
+            comment_path = (
+                f"rest/api/3/issue/{quote(jira_id, safe='')}"
+                "/comment?maxResults=30&orderBy=-created"
+            )
+            payload = _jira_api_json(comment_path)
+            rows = []
+            for comment in payload.get("comments") or []:
+                body = _jira_comment_text(comment.get("body") or comment.get("renderedBody"))
+                if not body:
+                    continue
+                author = comment.get("author") or comment.get("updateAuthor") or {}
+                rows.append((
+                    str(comment.get("created") or ""),
+                    _jira_comment_author(author, reporter),
+                    body,
+                ))
+            return case_number, rows, None
+        except Exception as exc:
+            return case_number, [], exc
+
+    items = [(case, jira_id) for case, jira_id in jira_by_case.items() if jira_id]
+    if not items:
+        return comments
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for case_number, rows, error in pool.map(fetch, items):
+            if rows:
+                comments[case_number] = rows
+            elif error:
+                print(f"[dashboard] Jira comments unavailable for {jira_by_case[case_number]} ({type(error).__name__}).")
     return comments
 
 
@@ -1569,19 +1698,35 @@ def _run_case_reader_backfill(queue: dict[str, dict]) -> None:
     model = _case_reader_model_name()
     extraction_model = _case_reader_extraction_model_name()
     cache = _read_json(CASE_READER_CACHE_PATH)
-    comment_error = ""
+    comment_errors = []
     try:
         comments_by_case = _fetch_case_reader_comments(list(queue))
     except Exception as exc:
         comments_by_case = {}
-        comment_error = f"IPS comments unavailable ({type(exc).__name__}); classifying without comments."
+        comment_errors.append(f"IPS comments unavailable ({type(exc).__name__})")
+    try:
+        jira_by_case = {
+            case_number: str(issue.get("jira_id") or "").strip()
+            for case_number, issue in queue.items()
+            if str(issue.get("jira_id") or "").strip()
+        }
+        jira_comments_by_case = _fetch_case_reader_jira_comments(jira_by_case)
+    except Exception as exc:
+        jira_comments_by_case = {}
+        comment_errors.append(f"Jira comments unavailable ({type(exc).__name__})")
+    comment_error = "; ".join(comment_errors)
+    if comment_error:
+        comment_error = f"{comment_error}; classifying with the available comments."
 
     active: dict[str, dict] = {}
     pending: list[tuple[str, dict, dict, list, str]] = []
     details_by_case = CATEGORY_CACHE["details"]
     for case_number, issue in queue.items():
         details = details_by_case.get(case_number, {})
-        comments = comments_by_case.get(case_number, [])
+        comments = [
+            *comments_by_case.get(case_number, []),
+            *jira_comments_by_case.get(case_number, []),
+        ]
         inputs = {
             "subject": details.get("reader_subject") or issue["ips_title"],
             "description": details.get("reader_description", ""),
@@ -1740,7 +1885,7 @@ def _start_case_reader_backfill(queue: dict[str, dict], *, force: bool = False) 
 
 
 def _fetch_category_issue_rows() -> tuple[list[tuple], set[str]]:
-    """(case, title, url, status, engineer, created, technology) rows for the current-year review list, plus reviewer names."""
+    """Current-year review rows, including their linked Jira key, plus reviewer names."""
     db = Sherlock.PostgresCustomerEngineeringDb
     connection = psycopg2.connect(
         dbname=db.database, user=db.user, password=db.password, host=db.host, port=db.port, connect_timeout=10
@@ -1753,16 +1898,23 @@ def _fetch_category_issue_rows() -> tuple[list[tuple], set[str]]:
                 (FIELD_ISSUE_TABLE,),
             )
             available = {row[0] for row in cursor.fetchall()}
+            jira_link_parts = []
+            if "jira_id" in available:
+                jira_link_parts.append("NULLIF(NULLIF(TRIM(jira_id::text), ''), 'NA')")
+            if "ips_jira_id" in available:
+                jira_link_parts.append("NULLIF(NULLIF(TRIM(ips_jira_id::text), ''), 'NA')")
+            jira_link = f"COALESCE({', '.join(jira_link_parts)})" if jira_link_parts else "NULL::text"
             cursor.execute(
                 sql.SQL(
                     "SELECT DISTINCT ON (ips_case_number::text) ips_case_number::text, ips_title, ips_url, ips_status, "
-                    "engineer, ips_created_date, {technology} FROM {table} "
+                    "engineer, ips_created_date, {technology}, {jira_link} FROM {table} "
                     "WHERE ips_created_date >= make_date(%s, 1, 1) AND ips_created_date < make_date(%s, 1, 1) "
                     "AND ips_case_number::text ~ '^[0-9]+$' "
                     "AND NULLIF(NULLIF(TRIM(ips_title::text), ''), 'NA') IS NOT NULL "
                     "ORDER BY ips_case_number::text, ips_created_date DESC"
                 ).format(
                     technology=sql.SQL(_category_technology_expr(available)),
+                    jira_link=sql.SQL(jira_link),
                     table=sql.Identifier(FIELD_ISSUE_TABLE),
                 ),
                 (CURRENT_YEAR, CURRENT_YEAR + 1),
@@ -1795,7 +1947,9 @@ def _load_category_queue() -> dict[str, dict]:
     details.update(_fetch_ips_details(missing))
 
     queue: dict[str, dict] = {}
-    for case_number, title, url, status, engineer, created, technology in rows:
+    for row in rows:
+        case_number, title, url, status, engineer, created, technology = row[:7]
+        jira_id = _field_issue_text(row[7]) if len(row) > 7 else ""
         technology = _field_issue_text(technology)
         title = _field_issue_text(title)
         description = details.get(case_number, {}) if CATEGORY_ML_USE_DETAILS else ""
@@ -1822,6 +1976,7 @@ def _load_category_queue() -> dict[str, dict]:
             "ips_title": title,
             "ips_url": _field_issue_text(url),
             "ips_status": _field_issue_text(status),
+            "jira_id": jira_id,
             "engineer": _field_issue_text(engineer) or "Unassigned",
             "created": created.date().isoformat() if created else "",
             "technology": technology,
@@ -2259,7 +2414,8 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
             self._send_json(_llm_payload())
             return
         if parsed.path == "/api/prize-photos":
-            self._send_json(_prize_photo_payload())
+            voter_id = parse_qs(parsed.query).get("voter", [""])[0]
+            self._send_json(_prize_photo_payload(voter_id))
             return
         if parsed.path == "/api/loading":
             self._send_snapshot(parse_qs(parsed.query).get("date", ["latest"])[0])
@@ -2296,6 +2452,9 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/prize-refresh":
             self._refresh_prize_photos()
             return
+        if parsed.path == "/api/prize-like":
+            self._save_prize_like()
+            return
         if parsed.path == "/api/run-batch":
             self._start_batch()
             return
@@ -2317,6 +2476,19 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    def _save_prize_like(self) -> None:
+        length = int(self.headers.get("Content-Length") or 0)
+        if not 0 < length <= 4096:
+            self._send_json({"message": "Invalid request body."}, HTTPStatus.BAD_REQUEST)
+            return
+        try:
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            self._send_json(_save_prize_like(payload.get("photo_id"), payload.get("voter_id")))
+        except ValueError as exc:
+            self._send_json({"message": str(exc)}, HTTPStatus.BAD_REQUEST)
+        except Exception as exc:
+            self._send_json({"message": f"Unable to save prize like ({type(exc).__name__})."}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
     def _refresh_prize_photos(self) -> None:
         from prize_album_monitor import check_for_updates
