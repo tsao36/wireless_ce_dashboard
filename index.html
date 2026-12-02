@@ -87,8 +87,10 @@
     .issue-table td.issue-date { font-variant-numeric:tabular-nums; }
     .issue-identifiers { display:block; margin-top:4px; color:var(--muted); font-size:11px; overflow-wrap:anywhere; }
     .issue-identifiers a { color:var(--accent); font-weight:700; text-decoration:underline; text-underline-offset:2px; }
+    .issue-category-head { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
+    .issue-category-label { min-width:0; }
     .issue-weight { display:block; margin-top:4px; color:var(--muted); font-size:11px; }
-    .ownership-status { display:inline-flex; align-items:center; margin-top:5px; padding:2px 6px; border:1px solid #8DA6C1; border-radius:4px; color:#263F5C; background:#E8EFF6; font-size:10px; font-weight:800; line-height:1.35; }
+    .ownership-status { display:inline-flex; align-items:center; flex:0 0 auto; padding:2px 6px; border:1px solid #8DA6C1; border-radius:4px; color:#263F5C; background:#E8EFF6; font-size:10px; font-weight:800; line-height:1.35; white-space:nowrap; }
     .ownership-status.customer { color:#7A3527; border-color:#C78B79; background:#F6E8E3; }
     .ownership-status.unknown { color:var(--muted); border-color:#C8CED8; background:#F0F3F5; }
     .issue-correction { display:flex; flex-wrap:nowrap; align-items:center; gap:5px; margin-top:5px; }
@@ -553,7 +555,7 @@
           const correction = correctionKey && issue.source_type !== 'hsd'
             ? `<div class="issue-correction"><select data-category-key="${esc(correctionKey)}" aria-label="Correct category for ${esc(issue.ips_case_number ? `IPS ${issue.ips_case_number}` : issue.jira_id)}"><option value="">Choose correct category...</option>${availableCategories.map(name => `<option value="${esc(name)}"${name === category ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select><button type="button" data-action="update-category" data-case="${esc(issue.ips_case_number || '')}" data-jira="${esc(issue.jira_id || '')}" data-engineer="${esc(row.name)}" aria-label="Update category for ${esc(issue.ips_case_number ? `IPS ${issue.ips_case_number}` : issue.jira_id)}">Update</button></div>`
             : '';
-          return `<tr><td>${esc(({ valid_ips: 'IPS', hsd: 'HSD', jira: 'Jira' })[issue.source_type] || 'Issue')}</td><td class="issue-title">${esc(issue.ips_title || '-')}<span class="issue-identifiers">${identifiers || 'No issue ID'}</span>${ownershipBadge}</td><td class="issue-category">${esc(category)}<span class="issue-weight">${weight}</span>${correction}</td><td class="issue-date">${esc(issue.created || '-')}</td></tr>`;
+          return `<tr><td>${esc(({ valid_ips: 'IPS', hsd: 'HSD', jira: 'Jira' })[issue.source_type] || 'Issue')}</td><td class="issue-title">${esc(issue.ips_title || '-')}<span class="issue-identifiers">${identifiers || 'No issue ID'}</span></td><td class="issue-category"><div class="issue-category-head"><span class="issue-category-label">${esc(category)}</span>${ownershipBadge}</div><span class="issue-weight">${weight}</span>${correction}</td><td class="issue-date">${esc(issue.created || '-')}</td></tr>`;
         }).join('');
         const issueMarkup = issueDetails === null
           ? '<p class="issue-empty">Issue-level details were not saved in this snapshot. Select a newer snapshot generated with issue details enabled.</p>'
