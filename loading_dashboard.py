@@ -1791,23 +1791,18 @@ def _load_category_queue() -> dict[str, dict]:
 
     rows, reviewers = _fetch_category_issue_rows()
     details = CATEGORY_CACHE["details"]
-    missing = [
-        case_number
-        for case_number, *_, technology in rows
-        if case_number not in details and _field_issue_text(technology).lower() != "software"
-    ]
+    missing = [case_number for case_number, *_ in rows if case_number not in details]
     details.update(_fetch_ips_details(missing))
 
     queue: dict[str, dict] = {}
     for case_number, title, url, status, engineer, created, technology in rows:
         technology = _field_issue_text(technology)
-        # Software issues are hard-ruled to ICPS/Killer in both prediction and training, so reviews would be ignored.
-        if technology.lower() == "software":
-            continue
         title = _field_issue_text(title)
         description = details.get(case_number, {}) if CATEGORY_ML_USE_DETAILS else ""
         key = (case_number, title, technology, _detail_hash(description))
-        if key not in CATEGORY_CACHE["predictions"]:
+        if technology.lower() == "software":
+            predicted, confidence, secondary = "ICPS/Killer", 1.0, None
+        elif key not in CATEGORY_CACHE["predictions"]:
             bundle = CATEGORY_CACHE["bundle"]
             if bundle.get("feature_mode") == "dual_structured_v2":
                 context = description if isinstance(description, dict) else category_model.extract_structured_ips_context(title, "", "")
@@ -1820,7 +1815,8 @@ def _load_category_queue() -> dict[str, dict]:
                     bundle, title, technology=technology, description=description, use_llm=False
                 )
                 CATEGORY_CACHE["predictions"][key] = (predicted, confidence, None)
-        predicted, confidence, secondary = CATEGORY_CACHE["predictions"][key]
+        else:
+            predicted, confidence, secondary = CATEGORY_CACHE["predictions"][key]
         queue[case_number] = {
             "ips_case_number": case_number,
             "ips_title": title,
@@ -2405,7 +2401,7 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
                 {
                     "generated_at": snapshot.get("generated_at"),
                     "categories": snapshot.get("categories") or [],
-                    "rows": snapshot.get("rows") or [],
+                    "rows": _attach_team_loading_ownership(snapshot.get("rows") or []),
                     "available": True,
                     "message": "",
                 }

@@ -1,6 +1,7 @@
 import json
 import os
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -123,6 +124,41 @@ class CaseReaderShadowAdapterTests(unittest.TestCase):
         )
         self.assertEqual(result["issue_domain"], "OEM Tools")
 
+    def test_category_queue_includes_software_cases_for_case_reader(self):
+        rows = [(
+            "1039136",
+            "Software issue summary",
+            "https://example.test/case/1039136",
+            "New",
+            "Frank Lee",
+            datetime(2026, 11, 26),
+            "Software",
+        )]
+        cache = {
+            "model_mtime": loading_dashboard.CATEGORY_MODEL_PATH.stat().st_mtime,
+            "bundle": {},
+            "predictions": {},
+            "details": {},
+            "queue": {},
+            "reviewers": set(),
+        }
+        with (
+            patch.dict(loading_dashboard.CATEGORY_CACHE, cache, clear=True),
+            patch.object(loading_dashboard, "_fetch_category_issue_rows", return_value=(rows, {"Frank Lee"})),
+            patch.object(
+                loading_dashboard,
+                "_fetch_ips_details",
+                return_value={"1039136": {"reader_description": "Software case details"}},
+            ) as fetch_details,
+        ):
+            queue = loading_dashboard._load_category_queue()
+
+        self.assertIn("1039136", queue)
+        self.assertEqual(queue["1039136"]["technology"], "Software")
+        self.assertEqual(queue["1039136"]["predicted_category"], "ICPS/Killer")
+        self.assertEqual(queue["1039136"]["confidence"], 1.0)
+        fetch_details.assert_called_once_with(["1039136"])
+
     def test_case_reader_backfill_does_not_restart_for_unchanged_page_refresh(self):
         queue = {"123": {"ips_title": "Wi-Fi disconnect", "technology": "WiFi", "ips_status": "Open"}}
         state = {
@@ -200,6 +236,24 @@ class CaseReaderShadowAdapterTests(unittest.TestCase):
         self.assertEqual(enriched[0]["issue_details"][0]["ownership_source"], "case_reader")
         self.assertEqual(enriched[0]["issue_details"][1]["action_owner"], "")
         self.assertEqual(enriched[0]["issue_details"][1]["ownership_source"], "")
+
+    def test_snapshot_response_attaches_reader_ownership(self):
+        rows = [{"issue_details": [{"ips_case_number": "123"}]}]
+        handler = object.__new__(loading_dashboard.LoadingDashboardHandler)
+        payloads = []
+        with (
+            patch.object(handler, "_read_snapshot", return_value={"generated_at": "now", "rows": rows}),
+            patch.object(handler, "_send_json", side_effect=payloads.append),
+            patch.object(
+                loading_dashboard,
+                "_attach_team_loading_ownership",
+                return_value=[{"issue_details": [{"ips_case_number": "123", "action_owner": "intel"}]}],
+            ) as attach,
+        ):
+            handler._send_snapshot("latest")
+
+        attach.assert_called_once_with(rows)
+        self.assertEqual(payloads[0]["rows"][0]["issue_details"][0]["action_owner"], "intel")
 
     def test_team_loading_prefers_human_review_over_current_reader(self):
         current = {
