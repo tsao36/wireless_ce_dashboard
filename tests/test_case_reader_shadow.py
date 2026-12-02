@@ -183,6 +183,24 @@ class CaseReaderShadowAdapterTests(unittest.TestCase):
             os.environ.pop("CASE_READER_MODEL", None)
             self.assertEqual(loading_dashboard._case_reader_model_name(), "microsoft-decision-1.1")
 
+    def test_team_loading_attaches_current_reader_ownership(self):
+        rows = [{"issue_details": [
+            {"ips_case_number": "123", "next_action": "old"},
+            {"jira_id": "WIFI-9", "ips_case_number": ""},
+        ]}]
+        with patch.object(loading_dashboard, "_case_reader_payload", return_value={
+            "predictions": {"123": {
+                "action_owner": "customer",
+                "next_action": "Customer to upload WRT logs.",
+            }}
+        }):
+            enriched = loading_dashboard._attach_team_loading_ownership(rows)
+        self.assertEqual(enriched[0]["issue_details"][0]["action_owner"], "customer")
+        self.assertEqual(enriched[0]["issue_details"][0]["next_action"], "Customer to upload WRT logs.")
+        self.assertEqual(enriched[0]["issue_details"][0]["ownership_source"], "case_reader")
+        self.assertEqual(enriched[0]["issue_details"][1]["action_owner"], "")
+        self.assertEqual(enriched[0]["issue_details"][1]["ownership_source"], "")
+
     def test_team_loading_prefers_human_review_over_current_reader(self):
         current = {
             "model": "microsoft-decision-1.1",

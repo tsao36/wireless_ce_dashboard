@@ -801,6 +801,22 @@ def _team_loading_model_config() -> tuple[dict, tuple[dict, dict, float]] | None
         return config
 
 
+def _attach_team_loading_ownership(rows: list[dict]) -> list[dict]:
+    reader_predictions = dict(_case_reader_payload()["predictions"])
+    disk_predictions = _read_json(CASE_READER_CACHE_PATH)
+    for case_number, prediction in disk_predictions.items():
+        if case_number not in reader_predictions:
+            reader_predictions[case_number] = prediction
+    for row in rows:
+        for issue in row.get("issue_details") or []:
+            case_number = str(issue.get("ips_case_number") or "").strip()
+            prediction = reader_predictions.get(case_number) or {}
+            issue["action_owner"] = str(prediction.get("action_owner") or "").strip()
+            issue["next_action"] = str(prediction.get("next_action") or "").strip()[:300]
+            issue["ownership_source"] = "case_reader" if prediction else ""
+    return rows
+
+
 def _load_test_team_loading() -> dict:
     _start_case_reader_backfill(_cached_category_queue())
     from offload_reporter_issues import (
@@ -856,7 +872,7 @@ def _load_test_team_loading() -> dict:
     return {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "categories": categories,
-        "rows": rows,
+        "rows": _attach_team_loading_ownership(rows),
         "available": True,
         "selected_date": "latest",
         "source_table": table_name,
