@@ -165,8 +165,15 @@
       font-size: 15px;
       line-height: 1.6;
     }
+    .prize-card {
+      min-width: 0;
+      animation: reveal 520ms ease-out both;
+    }
+    .prize-card:nth-child(3n) { transform: translateY(12px); }
     .prize {
       position: relative;
+      display:block;
+      width:100%;
       min-width: 0;
       padding: 0;
       overflow: hidden;
@@ -175,9 +182,7 @@
       aspect-ratio: 3 / 4;
       background: #ddd4c3;
       cursor: zoom-in;
-      animation: reveal 520ms ease-out both;
     }
-    .prize:nth-child(3n) { transform: translateY(12px); }
     .prize img {
       display: block;
       width: 100%;
@@ -187,6 +192,23 @@
     }
     .prize:hover img, .prize:focus-visible img { transform: scale(1.035); filter: brightness(.82); }
     .prize:focus-visible { outline: 4px solid var(--red); outline-offset: 3px; }
+    .prize-number {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      display: grid;
+      width: 36px;
+      height: 36px;
+      place-items: center;
+      border: 2px solid rgba(255, 255, 255, .9);
+      border-radius: 4px;
+      color: #fff;
+      background: var(--red);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, .28);
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1;
+    }
     .prize-label {
       position: absolute;
       right: 10px;
@@ -204,7 +226,66 @@
       opacity: 0;
       transition: opacity 200ms ease;
     }
+    .rarity-badge {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      display: grid;
+      place-content: center;
+      gap: 2px;
+      width: 76px;
+      height: 76px;
+      border: 3px solid white;
+      border-radius: 4px;
+      color: var(--ink);
+      background: #ffda64;
+      box-shadow: 0 0 0 2px var(--ink), 0 3px 8px rgba(0, 0, 0, .45);
+      font: 700 48px/1 var(--sans);
+    }
+    .rarity-badge small { font: 700 11px/1 var(--sans); text-transform: uppercase; }
     .prize:hover .prize-label, .prize:focus-visible .prize-label { opacity: 1; }
+    .prize-vote {
+      display:flex;
+      flex-wrap:wrap;
+      align-items:center;
+      justify-content:space-between;
+      gap:8px;
+      min-height:42px;
+      padding:8px 1px 0;
+    }
+    .like-button {
+      display:inline-flex;
+      align-items:center;
+      gap:6px;
+      min-height:34px;
+      padding:6px 10px;
+      border:1px solid var(--gold-deep);
+      border-radius:4px;
+      color:var(--ink);
+      background:transparent;
+      font:700 12px var(--sans);
+      cursor:pointer;
+    }
+    .like-button:hover,.like-button:focus-visible { background:rgba(214,166,45,.18); outline:3px solid rgba(214,166,45,.28); }
+    .like-button[aria-pressed="true"] { color:#fff; background:var(--red); border-color:var(--red); }
+    .like-button:disabled { cursor:not-allowed; opacity:.55; }
+    .prize-rank { color:var(--gold-deep); font-size:11px; font-weight:700; text-align:right; }
+    .rarity-toolbar { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0 8px; }
+    .filter-button { min-height:42px; padding:8px 14px; border:1px solid var(--ink); border-radius:4px; color:var(--ink); background:transparent; font:700 14px var(--sans); cursor:pointer; }
+    .filter-button[aria-pressed="true"] { color:#fff; background:var(--red); border-color:var(--red); }
+    .filter-button:disabled { cursor:not-allowed; opacity:.45; }
+    .swap-status { display:flex; align-items:center; justify-content:space-between; gap:16px; margin:8px 0 18px; padding:12px 14px; border:2px solid var(--red); color:var(--ink); background:#fff3bd; font-weight:700; }
+    .swap-status[hidden] { display:none; }
+    .rarity-edit { min-height:34px; padding:6px 9px; border:1px solid var(--line); border-radius:4px; color:var(--ink); background:#fff; font:700 11px var(--sans); cursor:pointer; }
+    .rarity-edit:hover,.rarity-edit:focus-visible { border-color:var(--red); outline:3px solid rgba(184,50,42,.18); }
+    .rarity-edit:disabled { cursor:not-allowed; opacity:.5; }
+    .swap-dialog { width:min(92vw,460px); padding:24px; border:2px solid var(--ink); border-radius:6px; color:var(--ink); background:var(--paper); box-shadow:0 20px 70px rgba(0,0,0,.35); }
+    .swap-dialog::backdrop { background:rgba(8,8,8,.72); }
+    .swap-dialog h2 { margin:0 0 10px; font:700 28px/1.1 var(--serif); }
+    .swap-dialog label { display:block; margin:18px 0 7px; font-weight:700; }
+    .swap-dialog select { width:100%; min-height:44px; padding:8px 10px; border:1px solid var(--ink); border-radius:4px; background:#fff; font:600 15px var(--sans); }
+    .swap-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:20px; }
+    .swap-help { margin:0; color:#5e5547; line-height:1.5; }
     .lightbox {
       width: min(92vw, 960px);
       max-width: none;
@@ -237,6 +318,7 @@
     @keyframes hero-in { from { opacity: .35; transform: scale(1.04); } to { opacity: .76; transform: scale(1); } }
     @media (max-width: 860px) { .gallery { grid-template-columns: repeat(3, minmax(0, 1fr)); } .hero { min-height: 620px; } }
     @media (max-width: 600px) {
+      .rarity-badge { width: 54px; height: 58px; font-size: 34px; }
       .topbar { align-items: center; flex-wrap: wrap; gap: 8px; padding-inline: 14px; }
       .brand { width: 100%; font-size: 14px; }
       .actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; gap: 6px; }
@@ -248,7 +330,7 @@
       h1 { font-size: 36px; }
       .hero-copy { max-width: 100%; font-size: 15px; }
       .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
-      .prize:nth-child(3n) { transform: none; }
+      .prize-card:nth-child(3n) { transform: none; }
       .section-head { align-items: flex-start; flex-direction: column; }
       .prize-label { opacity: 1; }
     }
@@ -283,6 +365,16 @@
         <div><span class="eyebrow" style="color:var(--red)">The collection</span><h2 id="gallery-title">Find your lucky pick</h2></div>
         <span class="count" id="photo-count">Loading prizes...</span>
       </div>
+      <p>Estimated market rarity: A (hardest to find) to E (most common) within this collection.</p>
+      <div class="rarity-toolbar" id="rarity-toolbar" aria-label="Filter prizes by rarity">
+        <button class="filter-button" type="button" data-filter="All" aria-pressed="true">All</button>
+        <button class="filter-button" type="button" data-filter="A" aria-pressed="false">A · 10</button>
+        <button class="filter-button" type="button" data-filter="B" aria-pressed="false">B · 15</button>
+        <button class="filter-button" type="button" data-filter="C" aria-pressed="false">C · 30</button>
+        <button class="filter-button" type="button" data-filter="D" aria-pressed="false">D · 35</button>
+        <button class="filter-button" type="button" data-filter="E" aria-pressed="false">E · 36</button>
+      </div>
+      <div class="swap-status" id="swap-status" role="status" hidden><span id="swap-message"></span><button class="rarity-edit" id="cancel-swap" type="button">Cancel swap</button></div>
       <div class="gallery" id="prize-gallery"></div>
     </section>
   </main>
@@ -293,6 +385,14 @@
       <img id="lightbox-image" alt="">
     </div>
     <div class="lightbox-caption" id="lightbox-caption"></div>
+  </dialog>
+  <dialog class="swap-dialog" id="swap-dialog" aria-labelledby="swap-title">
+    <h2 id="swap-title">Change prize category</h2>
+    <p class="swap-help" id="swap-source"></p>
+    <label for="new-rarity">Move this prize into category</label>
+    <select id="new-rarity"></select>
+    <p class="swap-help">To keep the distribution fixed, you must then select another prize in the chosen category to swap with.</p>
+    <div class="swap-actions"><button class="button" id="close-swap-dialog" type="button">Cancel</button><button class="button album-button" id="choose-swap-category" type="button">Select swap prize</button></div>
   </dialog>
   <script>
     const albumUrl = 'https://photos.app.goo.gl/nGhPx6gMRjqmHste7';
@@ -333,33 +433,119 @@
     const heroImage = document.querySelector('#hero-image');
     const photoCount = document.querySelector('#photo-count');
     const refreshButton = document.querySelector('#refresh-photos');
+    const rarityToolbar = document.querySelector('#rarity-toolbar');
+    const swapDialog = document.querySelector('#swap-dialog');
+    const swapSource = document.querySelector('#swap-source');
+    const newRarity = document.querySelector('#new-rarity');
+    const swapStatus = document.querySelector('#swap-status');
+    const swapMessage = document.querySelector('#swap-message');
+    const cancelSwap = document.querySelector('#cancel-swap');
     let renderedSignature = '';
+    let photoIds = [];
+    let likeCounts = {};
+    let likedPhotoId = '';
+    let activeRarityFilter = 'All';
+    let pendingSwap = null;
+    let lastSwapMessage = '';
+    const rarityByPhotoKey = new Map(Object.entries({
+      A: 'jKDQHC8Kl6im vd1-1_yHypnj IjcCFPKVTNCz WNWzoBC9Eomg _j4i_8EKbME6 qKn_ZabTD_CA wfSESE__6iG_ ZeEEHi9m-5S0 G8krSEKWn6Mo 0fInkfzkYEHe',
+      B: '_nunItLabsEO TkSI2EIj_kkn o1GpnZPqYTSf iYWte7rTgh37 chZ_y8sM8DZx INomIxtvkU0J EgNNUKzkf_OW t7VjjKa8ApB5 QgJSGASn5K03 GuMRTx5kyplB wGZj3_eFtcYP dRmdbXPs1dQs GXgNDfqs2fEi LXs7wqunt-W5 hP7XX05q7Xwy',
+      C: 'cs1ACeqqXggm zptPREZ1_7US W79Dx6OLwqL4 p0FmorXujxuT KwJkcbFCksKs 01N-1S-ynAaR FrLF-5Qc5B2J frd7Z8WxYp7S wRfOANRO1JnC wdvib5ysAdDW EJKUhaQETJvM U3G6_mht4259 GufG3yyqqXM7 pBIvER-buhsM 6V6a3PlPWOSj PSLEXVdLezzF WHsgG3KbTfCB yLzn6x9syVXZ kE9Ws1XkNk92 A9mogXiChWZs ZJem8-li4Y9N mnE4PFECe5Ms mndcvLfWL_mD EwWYc5KzY7zs pRZb5DtXPd0x krIzUkJIfqNT 9wDr6DjkjXHT TwGOyF5CU9Dd ZbS7hVklaApB susLbkdg75Zd',
+      D: 'XUVHMQLUMS3s EPrSUH0viNKn ZhYbtgORO00a IQ-OevDklpjr z906wLudh_ml EvlLsP3ZlRy1 jQrl0tuELWt5 cie3mCq3GmeP DXEV-uTCoTu2 aJarBCbfdlzO Y-WfQUIRIhpP Jt56BpkgJ01Z iwr37poQsIEV 7xQ2irYMaym4 qqPZsI8is5Qv HdnI8vROOMpZ AC86gnonxPgJ UWP4rZkqfmRw hSsKwLM_FyaX YelQ8RjR_6zC 8fW1PGu2K-YT nOP4qCOS_WlN sjpkGqegCtfq tSryrLfxTFFk lfog5xcNYk8v bc1h6o_WCw95 d2aHQC94Okq2 CN1FlyIid8Sd LCnQR9MhH8t4 JiLdMKgtg0MV h0LgCKNAR4rB mK5DyawTW1Gg v64AvjRN6eWE nENa_qYMaOrg 2KhqoL8YM8jG',
+      E: '-Zy1OJ1Hmaen rk8Td2Jpjyjs PO_UHA_jumbB dPtm0jn0GohO PJZNfsMCo0oy 4UamQBuBsqaa H-zPDdJO7BT3 DoJscibrIrrK ZRuhMVLlK5uV z7lI5s48vhEI THmDCBkkl98a Dz_MZ7cP6RWx ieC76LTZWWqF GZSlcdJYpRnF lqsfLZlyCghb 6Zszuc1d74hC I5053156uT62 Si7_FwlxdCxA DGPEeHMTY_bx gCUaPgPk8Pl8 RxVovd_QC5e9 L0RsmcUdBawT 1_51tNWZERaP SlsTf8NLM5Ga RJ9Hz_iIYGVX -_rgJhHw8-QM seJ2MPyPm9m6 b8NjsqaqI0Mh jsnjT_NYNqB2 _EOlLju5Nwci eZJkT7IIO--9 I-zOFwYOkZn4 QFhsm1Y8i3Lx iriKHGhpWxkT kqVnR1vaj5Eb aJ8cKZyUZ4Es',
+    }).flatMap(([tier, keys]) => keys.split(' ').map(key => [key, tier])));
+    const rarityOverrideStorageKey = 'prize-2027-rarity-overrides';
+    let rarityOverrides = {};
+    try { rarityOverrides = JSON.parse(localStorage.getItem(rarityOverrideStorageKey) || '{}'); } catch (error) { console.warn('Prize category overrides could not be loaded:', error); }
+    let editingRarity = null;
+    function photoKey(index) {
+      const photoId = photoIds[index] || '';
+      return (photoId || imageUrls[index]?.match(/\/pw\/([\w-]+)/)?.[1] || '').slice(8, 20);
+    }
+    function rarityAt(index) {
+      const key = photoKey(index);
+      return rarityOverrides[key] || rarityByPhotoKey.get(key) || '';
+    }
+    function redrawGallery() {
+      renderedSignature = '';
+      renderGallery(imageUrls, photoIds, likeCounts, likedPhotoId);
+    }
+    function persistRarityOverrides() {
+      localStorage.setItem(rarityOverrideStorageKey, JSON.stringify(rarityOverrides));
+    }
+    const voterStorageKey = 'prize-2027-voter';
+    let voterId = localStorage.getItem(voterStorageKey) || '';
+    if (!voterId && window.crypto?.randomUUID) {
+      voterId = window.crypto.randomUUID();
+      localStorage.setItem(voterStorageKey, voterId);
+    }
 
-    function renderGallery(urls) {
-      const signature = JSON.stringify(urls);
+    function renderGallery(urls, ids = [], counts = {}, liked = '') {
+      const signature = JSON.stringify({ urls, ids, counts, liked, rarityOverrides, activeRarityFilter, pendingSwap, lastSwapMessage });
       if (signature === renderedSignature) return;
       renderedSignature = signature;
       imageUrls = urls;
+      photoIds = ids;
+      likeCounts = counts || {};
+      likedPhotoId = liked || '';
       photoCount.textContent = imageUrls.length
-        ? `${imageUrls.length} prize photo${imageUrls.length === 1 ? '' : 's'}`
+        ? `${imageUrls.length} prize photo${imageUrls.length === 1 ? '' : 's'} · ${Object.values(likeCounts).reduce((sum, value) => sum + Number(value || 0), 0)} total likes`
         : 'No prize photos yet';
       heroImage.hidden = imageUrls.length === 0;
       if (imageUrls.length) heroImage.src = imageUrls[0];
-      gallery.innerHTML = imageUrls.length ? imageUrls.map((url, index) => `
-        <button class="prize" type="button" data-index="${index}" aria-label="Open prize photo ${index + 1}" style="animation-delay:${Math.min(index * 35, 500)}ms">
-          <img src="${url}" alt="2027 prize ${index + 1}" loading="${index < 8 ? 'eager' : 'lazy'}" referrerpolicy="no-referrer">
-          <span class="prize-label"><span>Prize ${String(index + 1).padStart(2, '0')}</span><span>View</span></span>
-        </button>`).join('')
+      const sortedCounts = Object.entries(likeCounts).filter(([, count]) => Number(count) > 0).sort((a, b) => Number(b[1]) - Number(a[1]));
+      const ranks = new Map();
+      sortedCounts.forEach(([id, count], index) => {
+        const prior = sortedCounts[index - 1];
+        ranks.set(id, prior && Number(prior[1]) === Number(count) ? ranks.get(prior[0]) : index + 1);
+      });
+      gallery.innerHTML = imageUrls.length ? imageUrls.map((url, index) => {
+        const photoId = photoIds[index] || '';
+        const rarity = rarityAt(index);
+        const count = Number(likeCounts[photoId] || 0);
+        const liked = photoId && photoId === likedPhotoId;
+        const rank = ranks.get(photoId);
+        const votingAvailable = window.location.protocol !== 'file:' && Boolean(photoId && voterId);
+        const hidden = activeRarityFilter !== 'All' && rarity !== activeRarityFilter;
+        return `<div class="prize-card" data-rarity="${rarity}" style="animation-delay:${Math.min(index * 35, 500)}ms" ${hidden ? 'hidden' : ''}>
+          <button class="prize" type="button" data-index="${index}" aria-label="${pendingSwap ? `Select prize ${index + 1} to swap category with` : `Open prize photo ${index + 1}`}${rarity ? `, estimated rarity ${rarity}` : ''}">
+            <img src="${url}" alt="2027 prize ${index + 1}" loading="${index < 8 ? 'eager' : 'lazy'}" referrerpolicy="no-referrer">
+            <span class="prize-number" aria-hidden="true">${index + 1}</span>
+            ${rarity ? `<span class="rarity-badge" aria-hidden="true"><small>Est.</small> ${rarity}</span>` : ''}
+            <span class="prize-label"><span>Prize ${String(index + 1).padStart(2, '0')}</span><span>${pendingSwap ? 'Select to swap' : 'View'}</span></span>
+          </button>
+          <div class="prize-vote"><button class="like-button" type="button" data-photo-id="${photoId}" aria-pressed="${liked}" ${votingAvailable ? '' : 'disabled'} aria-label="${liked ? 'Unlike' : 'Like'} prize ${index + 1}">${liked ? '♥ Liked' : '♡ Like'} · ${count}</button><button class="rarity-edit" type="button" data-index="${index}" ${rarity && !pendingSwap ? '' : 'disabled'}>Edit ${rarity || '?'}</button><span class="prize-rank">${rank ? `#${rank} most wanted` : count ? `${count} like${count === 1 ? '' : 's'}` : 'No likes yet'}</span></div>
+        </div>`;
+      }).join('')
         : '<div class="gallery-empty">No photos have been uploaded yet. This gallery will refresh automatically when the first prize photo is added.</div>';
+      const rarityCounts = imageUrls.reduce((counts, _, index) => {
+        const rarity = rarityAt(index);
+        if (rarity) counts[rarity] = (counts[rarity] || 0) + 1;
+        return counts;
+      }, {});
+      rarityToolbar.querySelectorAll('[data-filter]').forEach(button => {
+        const tier = button.dataset.filter;
+        button.setAttribute('aria-pressed', String(tier === activeRarityFilter));
+        button.disabled = Boolean(pendingSwap && tier !== pendingSwap.targetRarity);
+        button.textContent = tier === 'All' ? `All · ${imageUrls.length}` : `${tier} · ${rarityCounts[tier] || 0}`;
+      });
+      swapStatus.hidden = !pendingSwap && !lastSwapMessage;
+      swapMessage.textContent = pendingSwap ? `Choose another prize currently in category ${pendingSwap.targetRarity} to swap with prize ${pendingSwap.sourceIndex + 1}.` : lastSwapMessage;
+      cancelSwap.hidden = !pendingSwap;
     }
 
     async function refreshPrizePhotos() {
       if (window.location.protocol === 'file:') return;
       try {
-        const response = await fetch('/api/prize-photos', { cache: 'no-store' });
+        const response = await fetch(`/api/prize-photos?voter=${encodeURIComponent(voterId)}`, { cache: 'no-store' });
         if (!response.ok) throw new Error(`Photo refresh failed (${response.status})`);
         const payload = await response.json();
-        renderGallery(Array.isArray(payload.image_urls) ? payload.image_urls : []);
+        renderGallery(
+          Array.isArray(payload.image_urls) ? payload.image_urls : [],
+          Array.isArray(payload.photo_ids) ? payload.photo_ids : [],
+          payload.like_counts || {},
+          payload.liked_photo_id || '',
+        );
       } catch (error) {
         console.warn('Prize photo refresh unavailable:', error);
       }
@@ -374,7 +560,12 @@
         const response = await fetch('/api/prize-refresh', { method: 'POST', cache: 'no-store' });
         const payload = await response.json();
         if (!response.ok) throw new Error(payload.message || `Refresh failed (${response.status})`);
-        renderGallery(Array.isArray(payload.image_urls) ? payload.image_urls : []);
+        renderGallery(
+          Array.isArray(payload.image_urls) ? payload.image_urls : [],
+          Array.isArray(payload.photo_ids) ? payload.photo_ids : [],
+          payload.like_counts || {},
+          payload.liked_photo_id || likedPhotoId,
+        );
       } catch (error) {
         console.warn('Manual prize refresh failed:', error);
       } finally {
@@ -383,16 +574,98 @@
       }
     });
 
+    function openRarityEditor(index) {
+      const sourceRarity = rarityAt(index);
+      if (!sourceRarity) return;
+      editingRarity = { sourceIndex: index, sourceKey: photoKey(index), sourceRarity };
+      swapSource.textContent = `Prize ${index + 1} is currently in category ${sourceRarity}.`;
+      newRarity.innerHTML = ['A', 'B', 'C', 'D', 'E']
+        .filter(tier => tier !== sourceRarity)
+        .map(tier => `<option value="${tier}">Category ${tier}</option>`)
+        .join('');
+      swapDialog.showModal();
+    }
+    function beginRaritySwap() {
+      if (!editingRarity) return;
+      pendingSwap = { ...editingRarity, targetRarity: newRarity.value };
+      editingRarity = null;
+      activeRarityFilter = pendingSwap.targetRarity;
+      lastSwapMessage = '';
+      swapDialog.close();
+      redrawGallery();
+      document.querySelector('#gallery').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    function finishRaritySwap(targetIndex) {
+      if (!pendingSwap) return;
+      const targetKey = photoKey(targetIndex);
+      const targetRarity = rarityAt(targetIndex);
+      if (targetKey === pendingSwap.sourceKey || targetRarity !== pendingSwap.targetRarity) return;
+      rarityOverrides[pendingSwap.sourceKey] = targetRarity;
+      rarityOverrides[targetKey] = pendingSwap.sourceRarity;
+      persistRarityOverrides();
+      lastSwapMessage = `Swapped prize ${pendingSwap.sourceIndex + 1} (${pendingSwap.sourceRarity} → ${targetRarity}) with prize ${targetIndex + 1} (${targetRarity} → ${pendingSwap.sourceRarity}).`;
+      pendingSwap = null;
+      activeRarityFilter = 'All';
+      redrawGallery();
+    }
+
     renderGallery(imageUrls);
     refreshPrizePhotos();
     window.setInterval(refreshPrizePhotos, 30_000);
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) refreshPrizePhotos();
     });
-    gallery.addEventListener('click', event => {
+    rarityToolbar.addEventListener('click', event => {
+      const button = event.target.closest('[data-filter]');
+      if (!button || button.disabled) return;
+      activeRarityFilter = button.dataset.filter;
+      lastSwapMessage = '';
+      redrawGallery();
+    });
+    document.querySelector('#close-swap-dialog').addEventListener('click', () => { editingRarity = null; swapDialog.close(); });
+    document.querySelector('#choose-swap-category').addEventListener('click', beginRaritySwap);
+    cancelSwap.addEventListener('click', () => {
+      pendingSwap = null;
+      activeRarityFilter = 'All';
+      lastSwapMessage = 'Category swap canceled. No changes were made.';
+      redrawGallery();
+    });
+    gallery.addEventListener('click', async event => {
+      const editButton = event.target.closest('.rarity-edit');
+      if (editButton) {
+        openRarityEditor(Number(editButton.dataset.index));
+        return;
+      }
+      const likeButton = event.target.closest('.like-button');
+      if (likeButton) {
+        likeButton.disabled = true;
+        try {
+          const response = await fetch('/api/prize-like', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ photo_id: likeButton.dataset.photoId, voter_id: voterId }),
+          });
+          const payload = await response.json();
+          if (!response.ok) throw new Error(payload.message || `Like failed (${response.status})`);
+          renderGallery(
+            Array.isArray(payload.image_urls) ? payload.image_urls : imageUrls,
+            Array.isArray(payload.photo_ids) ? payload.photo_ids : photoIds,
+            payload.like_counts || {},
+            payload.liked_photo_id || '',
+          );
+        } catch (error) {
+          console.warn('Prize like failed:', error);
+          likeButton.disabled = false;
+        }
+        return;
+      }
       const button = event.target.closest('.prize');
       if (!button) return;
       const index = Number(button.dataset.index);
+      if (pendingSwap) {
+        finishRaritySwap(index);
+        return;
+      }
       lightboxImage.src = imageUrls[index];
       lightboxImage.alt = `2027 prize ${index + 1}`;
       lightboxCaption.textContent = `Prize ${String(index + 1).padStart(2, '0')} of ${imageUrls.length}`;
