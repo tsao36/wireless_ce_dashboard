@@ -18,6 +18,7 @@
     'frank yang': 'Frank_Yang_Slide_44.png',
     'hannah hung': 'Hannah_Hung_Slide_46.png',
     'henry su': 'Henry_Su_Slide_44.png',
+    'henryx su': 'Henry_Su_Slide_44.png',
     'jack lee': 'Jack_Lee_Slide_44.png',
     'jackx lee': 'Jack_Lee_Slide_44.png',
     'jonathan': 'jonathan.jpg',
