@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Issue Category Prediction</title>
+  <link rel="stylesheet" href="engineer_headshots.css">
   <style>
     :root { color-scheme: light; --ink:#151C27; --muted:#44555F; --surface:#FAF9F3; --surface-2:#F0F3F5; --line:#7686A3; --hairline:#d8dce4; --accent:#BC704A; --accent-ink:#8F4E2F; --accent-soft:rgba(188,112,74,.14); --deep:#151C27; accent-color:var(--accent); }
     * { box-sizing:border-box; }
@@ -251,6 +252,7 @@
   </main>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
+  <script src="engineer_headshots.js"></script>
   <script>
     const API_BASE = window.location.protocol === 'file:' ? 'http://127.0.0.1:8010' : '';
     const PAGE_SIZE = 50;
@@ -497,7 +499,7 @@
         <td class="nowrap">${esc(issue.created)}</td>
         <td class="title">${esc(issue.ips_title)}</td>
         <td class="nowrap">${esc(issue.technology || '–')}</td>
-        <td class="nowrap">${esc(issue.engineer)}${pendingLabel ? `<span class="pending-party ${issue.case_reader_action_owner === 'customer' ? 'customer' : ''}" title="${esc(pendingTitle)}">${esc(pendingLabel)}</span>` : ''}${loadingText || engineerText || teamText ? `<span class="loading-impact">${loadingText}${loadingText && (engineerText || teamText) ? '<br>' : ''}${engineerText}${engineerText && teamText ? ' · ' : ''}${teamText}</span>` : ''}</td>
+        <td class="nowrap">${engineerIdentityHtml(issue.engineer)}${pendingLabel ? `<span class="pending-party ${issue.case_reader_action_owner === 'customer' ? 'customer' : ''}" title="${esc(pendingTitle)}">${esc(pendingLabel)}</span>` : ''}${loadingText || engineerText || teamText ? `<span class="loading-impact">${loadingText}${loadingText && (engineerText || teamText) ? '<br>' : ''}${engineerText}${engineerText && teamText ? ' · ' : ''}${teamText}</span>` : ''}</td>
         <td><div class="prediction"><div class="pred-line hybrid"><span class="pred-source">HYBRID</span><strong>${esc(issue.hybrid_category || issue.predicted_category)}</strong></div><div class="pred-line"><span class="pred-source">ML</span><strong>${esc(issue.predicted_category)}</strong></div><span class="confidence"><span class="confidence-bar" aria-hidden="true"><span style="width:${confidence}%"></span></span>${confidence}% ML confidence</span><div class="route-line"><span class="pred-source">ROUTE</span><span class="route-badge ${routingTierClass(issue.routing_tier)}">${esc(routingTierLabel(issue.routing_tier))}</span></div>${issue.secondary_category ? `<div class="secondary-category">Secondary: ${esc(issue.secondary_category)}</div>` : ''}${caseReaderLine(issue)}${llmLine(issue)}</div></td>
         <td>${callCell(issue)}</td>
       </tr>`;

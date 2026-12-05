@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Field Issues by Engineer</title>
+  <link rel="stylesheet" href="engineer_headshots.css">
   <style>
     :root { color-scheme: light; --ink:#151C27; --muted:#44555F; --surface:#FAF9F3; --line:#7686A3; --accent:#BC704A; --deep:#151C27; }
     * { box-sizing: border-box; }
@@ -91,6 +92,7 @@
     <div class="modal-head"><h2 id="issue-title">Issues</h2><button class="modal-close" type="button" id="close-issues" aria-label="Close issue list">&times;</button></div>
     <div class="modal-body"><table class="issue-table"><thead><tr><th>IPS case</th><th>Created</th><th>IPS title</th><th>IPS status</th><th>Jira ID</th><th>Jira summary</th><th>Jira status</th><th>Customer</th></tr></thead><tbody id="issue-body"></tbody></table></div>
   </dialog>
+  <script src="engineer_headshots.js"></script>
   <script>
     const API_BASE = window.location.protocol === 'file:' ? 'http://127.0.0.1:8010' : '';
     const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -107,7 +109,7 @@
       const byEngineer = new Map();
       issues.forEach(issue => { if (!byEngineer.has(issue.engineer)) byEngineer.set(issue.engineer, []); byEngineer.get(issue.engineer).push(issue); });
       groups = [...byEngineer.entries()].map(([engineer, issues]) => ({ engineer, issues })).sort((a, b) => b.issues.length - a.issues.length || a.engineer.localeCompare(b.engineer));
-      document.querySelector('#engineer-body').innerHTML = groups.map((group, index) => `<tr><td>${esc(group.engineer)}</td><td><button class="count-button" type="button" data-index="${index}" aria-label="Show ${group.issues.length} field issues for ${esc(group.engineer)}">${group.issues.length}</button></td></tr>`).join('');
+      document.querySelector('#engineer-body').innerHTML = groups.map((group, index) => `<tr><td>${engineerIdentityHtml(group.engineer)}</td><td><button class="count-button" type="button" data-index="${index}" aria-label="Show ${group.issues.length} field issues for ${esc(group.engineer)}">${group.issues.length}</button></td></tr>`).join('');
       document.querySelector('#engineer-foot').innerHTML = groups.length ? `<tr><td>Total</td><td>${issues.length}</td></tr>` : '';
       document.querySelector('#issue-total').textContent = issues.length;
       document.querySelector('#engineer-total').textContent = groups.length;

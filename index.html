@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Wireless CE Team Dashboard v2</title>
+  <link rel="stylesheet" href="engineer_headshots.css">
   <style>
     :root { color-scheme: light; --ink:#151C27; --muted:#44555F; --surface:#FAF9F3; --line:#7686A3; --accent:#BC704A; --gold:#BC704A; --deep:#151C27; --danger:#BC704A; }
     * { box-sizing: border-box; }
@@ -334,7 +335,7 @@
     </section>
     <section class="panel yearly-panel" id="yearly-view" role="tabpanel" aria-labelledby="yearly-tab" hidden>
       <div class="panel-head"><h2>Yearly issue dashboard</h2><span id="yearly-status" role="status" aria-live="polite">Select a year to load data.</span></div>
-      <div class="toolbar yearly-toolbar"><label>Created year <select id="yearly-year" aria-label="Select issue creation year"><option value="">Loading years...</option></select></label><label>Search <input id="yearly-search" type="search" placeholder="Engineer or customer" aria-label="Search engineer or customer"></label><label>Sort <select id="yearly-sort-filter"><option value="weighted_loading">Weighted loading</option><option value="total_issue_count">Total issues</option><option value="name">Name</option></select></label><output class="yearly-total-count" id="yearly-total-count" aria-live="polite">Total issues: -</output><div class="team-filter" id="yearly-team-filter" role="group" aria-label="Filter engineers by team"><button type="button" data-team="all" aria-pressed="true">All</button><button type="button" data-team="wifi" aria-pressed="false">WiFi</button><button type="button" data-team="bt" aria-pressed="false">BT</button></div></div>
+      <div class="toolbar yearly-toolbar"><label>Created year <select id="yearly-year" aria-label="Select issue creation year"><option value="">Loading years...</option></select></label><label>Search <input id="yearly-search" type="search" placeholder="Engineer or customer" aria-label="Search engineer or customer"></label><label>Sort <select id="yearly-sort-filter"><option value="weighted_loading">Weighted loading</option><option value="total_issue_count">Total issues</option><option value="name">Name</option></select></label><output class="yearly-total-count" id="yearly-total-count" aria-live="polite">Total issues: -</output><div class="team-filter" id="yearly-team-filter" role="group" aria-label="Filter engineers by team"><button type="button" data-team="all" aria-pressed="true">All</button><button type="button" data-team="wifi" aria-pressed="false">WiFi</button><button type="button" data-team="bt" aria-pressed="false">BT</button><button type="button" data-team="software" aria-pressed="false">Software</button></div></div>
       <p class="yearly-note" id="yearly-note" role="status" aria-live="polite"></p>
       <h3 class="yearly-section-title">Team loading by engineer</h3>
       <div class="table-wrap yearly-table-wrap"><table class="activity-table yearly-table"><thead id="yearly-engineer-head"></thead><tbody id="yearly-engineer-body"></tbody><tfoot id="yearly-engineer-foot"></tfoot></table></div>
@@ -369,7 +370,7 @@
     </section>
     <section id="loading-view" role="tabpanel" aria-labelledby="loading-tab">
     <section class="summary" aria-label="Loading summary"><div class="stat"><span>Team members</span><strong id="member-count">-</strong></div><div class="stat"><span>Total weighted loading</span><strong id="weighted-total">-</strong><small class="stat-detail" id="top-weighted-engineer">Top loading: -</small></div><div class="stat updated-stat"><span>Updated</span><strong id="updated">-</strong><button class="weight-button" type="button" id="show-weights" aria-label="View current category and technology weights" title="View weights">i</button></div></section>
-    <section class="panel"><div class="panel-head"><h2 id="loading-title">Weighted team loading v2</h2><span id="status">Loading...</span></div><div class="toolbar"><label hidden>Date <select id="date-filter"><option value="latest">Latest</option></select></label><label>Search <input id="name-filter" type="search" placeholder="Member or bug number" aria-label="Search member or bug number"></label><label>Category <select id="category-filter"><option value="">All categories</option></select></label><label>Sort <select id="sort-filter"><option value="weighted_loading_value">Weighted loading</option><option value="total">Total issues</option><option value="active_uips">Active IPS</option><option value="active_hsd">Active HSD</option><option value="jira">Jira</option><option value="name">Name</option></select></label><div class="team-filter" role="group" aria-label="Filter by team"><button type="button" data-team="all" aria-pressed="true">All</button><button type="button" data-team="wifi" aria-pressed="false">WiFi</button><button type="button" data-team="bt" aria-pressed="false">BT</button></div><button class="clear-filters" type="button" id="clear-filters" hidden>Clear filters</button></div><div class="table-wrap"><table class="sortable-table"><thead id="table-head"></thead><tbody id="table-body"></tbody><tfoot id="table-foot"></tfoot></table></div><div class="empty" id="empty" hidden><p id="empty-message"></p></div></section>
+    <section class="panel"><div class="panel-head"><h2 id="loading-title">Weighted team loading v2</h2><span id="status">Loading...</span></div><div class="toolbar"><label hidden>Date <select id="date-filter"><option value="latest">Latest</option></select></label><label>Search <input id="name-filter" type="search" placeholder="Member or bug number" aria-label="Search member or bug number"></label><label>Category <select id="category-filter"><option value="">All categories</option></select></label><label>Sort <select id="sort-filter"><option value="weighted_loading_value">Weighted loading</option><option value="total">Total issues</option><option value="active_uips">Active IPS</option><option value="active_hsd">Active HSD</option><option value="jira">Jira</option><option value="name">Name</option></select></label><div class="team-filter" role="group" aria-label="Filter by team"><button type="button" data-team="all" aria-pressed="true">All</button><button type="button" data-team="wifi" aria-pressed="false">WiFi</button><button type="button" data-team="bt" aria-pressed="false">BT</button><button type="button" data-team="software" aria-pressed="false">Software</button></div><button class="clear-filters" type="button" id="clear-filters" hidden>Clear filters</button></div><div class="table-wrap"><table class="sortable-table"><thead id="table-head"></thead><tbody id="table-body"></tbody><tfoot id="table-foot"></tfoot></table></div><div class="empty" id="empty" hidden><p id="empty-message"></p></div></section>
     <section class="panel oem-panel" aria-labelledby="oem-title"><div class="panel-head"><h2 id="oem-title">Team loading by OEM</h2></div><div class="table-wrap oem-table-wrap"><table class="oem-table"><thead><tr><th scope="col">OEM</th><th scope="col">Engineers</th><th scope="col">Active issues</th><th scope="col">Weighted loading</th></tr></thead><tbody id="oem-table-body"></tbody></table></div></section>
       <p class="footnote">Weighted Loading uses active IPS, Jira, and active HSD only. Active HSD = uHSD - Stale HSD.</p>
     </section>
@@ -377,6 +378,7 @@
   <dialog id="weights-modal" aria-labelledby="weights-title"><div class="modal-head"><h2 id="weights-title">Current loading weights</h2><button class="modal-close" type="button" id="close-weights" aria-label="Close weights">&times;</button></div><div class="modal-body" id="weights-body"><p class="modal-note">Loading weight configuration...</p></div></dialog>
   <dialog id="calculation-modal" aria-labelledby="calculation-title"><div class="modal-head"><h2 id="calculation-title">Weighted loading calculation</h2><button class="modal-close" type="button" id="close-calculation" aria-label="Close calculation">&times;</button></div><div class="modal-body" id="calculation-body"></div></dialog>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+  <script src="engineer_headshots.js"></script>
   <script>
     const API_BASE = window.location.protocol === 'file:' ? 'http://127.0.0.1:8010' : '';
     const HSD_BASE_URL = 'https://hsdes.intel.com/appstore/article-one/#/';
@@ -388,12 +390,13 @@
     try { savedViewState = JSON.parse(sessionStorage.getItem(FILTER_STORAGE_KEY) || '{}'); } catch (error) { savedViewState = {}; }
     const TEAM_MEMBERS = {
       wifi: new Set(['zhiqiang cai', 'charles chu', 'kj fang', 'timdaway lai', 'frank lee', 'jackx lee', 'frank yang', 'brenton wu']),
-      bt: new Set(['matt chen', 'steven1 chen', 'yu-wei chen', 'wesley kuo', 'bingyue sun', 'juan zou', 'brenton wu'])
+      bt: new Set(['matt chen', 'steven1 chen', 'yu-wei chen', 'wesley kuo', 'bingyue sun', 'juan zou', 'brenton wu']),
+      software: new Set(['sam hsu'])
     };
-    let currentTeamFilter = ['wifi', 'bt'].includes(savedViewState.team) ? savedViewState.team : 'all';
+    let currentTeamFilter = ['wifi', 'bt', 'software'].includes(savedViewState.team) ? savedViewState.team : 'all';
     let currentOemFilter = typeof savedViewState.oem === 'string' ? savedViewState.oem : '';
     document.querySelector('#name-filter').value = savedViewState.name || '';
-    let currentYearlyTeamFilter = ['wifi', 'bt'].includes(savedViewState.yearlyTeam) ? savedViewState.yearlyTeam : 'all';
+    let currentYearlyTeamFilter = ['wifi', 'bt', 'software'].includes(savedViewState.yearlyTeam) ? savedViewState.yearlyTeam : 'all';
     document.querySelector('#yearly-search').value = savedViewState.yearlySearch || '';
     const yearlySortableKeys = ['name', 'total_ips', 'promoted_ips', 'not_promoted_ips', 'total_hsd', 'not_promoted_hsd', 'jira_count', 'total_issue_count', 'jira_triage_rate', 'driver_fixed_rate', 'fixed_jira', 'good_bug_ratio', 'weighted_loading'];
     const yearlyEngineerSort = yearlySortableKeys.includes(savedViewState.yearlyEngineerSort) ? savedViewState.yearlyEngineerSort : 'weighted_loading';
@@ -563,7 +566,7 @@
           : issueDetails.length
             ? `<div class="issue-table-wrap"><table class="issue-table"><colgroup><col style="width:10%"><col style="width:38%"><col style="width:34%"><col style="width:18%"></colgroup><thead><tr><th>Counted as</th><th>Issue</th><th>Category / weight</th><th>Date</th></tr></thead><tbody>${issueRows}</tbody></table></div>`
             : '<p class="issue-empty">No active issue records were counted for this member in this snapshot.</p>';
-        return `<tr class="member-row" aria-expanded="false"><td class="expand-cell"><button class="expand-button" type="button" data-detail-id="${detailId}" aria-expanded="false" aria-controls="${detailId}" aria-label="Show category details for ${esc(row.name)}">+</button></td><td class="name-cell"><button class="member-name-button" type="button" data-issue-detail-id="${issueDetailsId}" aria-expanded="false" aria-controls="${issueDetailsId}" aria-label="Show active issues counted for ${esc(row.name)}">${esc(row.name)}</button></td><td>${activeUips}</td><td>${activeHsd}</td><td>${row.jira ?? 0}</td><td>${row.total ?? 0}</td><td class="weighted-cell"><button class="weighted-value" type="button" data-row-index="${rowIndex}" aria-label="View weighted loading calculation for ${esc(row.name)}">${esc(row.weighted_loading || '')}</button></td></tr><tr class="detail-row" id="${detailId}" hidden><td colspan="7"><div class="detail-content"><div class="detail-meta"><span>Active IPS <strong>${activeUips}</strong></span><span>Active HSD <strong>${activeHsd}</strong></span><span>Jira <strong>${row.jira ?? 0}</strong></span><span>Total <strong>${row.total ?? 0}</strong></span><span>uIPS <strong>${row.uips ?? 0}</strong></span><span>Stale IPS <strong>${row.stale_ips ?? 0}</strong></span><span>uHSD <strong>${row.uhsd ?? 0}</strong></span><span>Stale HSD <strong>${row.stale_hsd ?? 0}</strong></span></div><h3 class="detail-title">Active issue categories</h3><div class="category-list">${categories.length ? categories.map(([category, count]) => `<span class="category-item">${esc(category)} <strong>${count}</strong></span>`).join('') : '<span class="modal-note">No active categorized issues.</span>'}</div></div></td></tr><tr class="member-issues-row" id="${issueDetailsId}" hidden><td colspan="7"><div class="issue-detail-content"><div class="issue-detail-heading"><h3>Active issues counted for ${esc(row.name)}</h3><span>${issueDetails === null ? 'Details unavailable' : `${issueDetails.length} ${issueDetails.length === 1 ? 'record' : 'records'}`}</span></div>${issueMarkup}</div></td></tr>`;
+        return `<tr class="member-row" aria-expanded="false"><td class="expand-cell"><button class="expand-button" type="button" data-detail-id="${detailId}" aria-expanded="false" aria-controls="${detailId}" aria-label="Show category details for ${esc(row.name)}">+</button></td><td class="name-cell"><button class="member-name-button" type="button" data-issue-detail-id="${issueDetailsId}" aria-expanded="false" aria-controls="${issueDetailsId}" aria-label="Show active issues counted for ${esc(row.name)}">${engineerIdentityHtml(row.name)}</button></td><td>${activeUips}</td><td>${activeHsd}</td><td>${row.jira ?? 0}</td><td>${row.total ?? 0}</td><td class="weighted-cell"><button class="weighted-value" type="button" data-row-index="${rowIndex}" aria-label="View weighted loading calculation for ${esc(row.name)}">${esc(row.weighted_loading || '')}</button></td></tr><tr class="detail-row" id="${detailId}" hidden><td colspan="7"><div class="detail-content"><div class="detail-meta"><span>Active IPS <strong>${activeUips}</strong></span><span>Active HSD <strong>${activeHsd}</strong></span><span>Jira <strong>${row.jira ?? 0}</strong></span><span>Total <strong>${row.total ?? 0}</strong></span><span>uIPS <strong>${row.uips ?? 0}</strong></span><span>Stale IPS <strong>${row.stale_ips ?? 0}</strong></span><span>uHSD <strong>${row.uhsd ?? 0}</strong></span><span>Stale HSD <strong>${row.stale_hsd ?? 0}</strong></span></div><h3 class="detail-title">Active issue categories</h3><div class="category-list">${categories.length ? categories.map(([category, count]) => `<span class="category-item">${esc(category)} <strong>${count}</strong></span>`).join('') : '<span class="modal-note">No active categorized issues.</span>'}</div></div></td></tr><tr class="member-issues-row" id="${issueDetailsId}" hidden><td colspan="7"><div class="issue-detail-content"><div class="issue-detail-heading"><h3>Active issues counted for ${esc(row.name)}</h3><span>${issueDetails === null ? 'Details unavailable' : `${issueDetails.length} ${issueDetails.length === 1 ? 'record' : 'records'}`}</span></div>${issueMarkup}</div></td></tr>`;
       }).join('');
       const totalIssues = rows.reduce((sum, row) => String(row.name || '').trim().toLowerCase() === 'jonathan tsao' ? sum : sum + Number(row.total || 0), 0);
       document.querySelector('#table-foot').innerHTML = `<tr><td class="team-total-label" colspan="5">Total issues (excluding Jonathan)</td><td class="team-total-value">${totalIssues}</td><td aria-hidden="true"></td></tr>`;
@@ -658,7 +661,7 @@
               const displayValue = index === contributionIndex && value !== null && value !== '' && Number.isFinite(numericValue)
                 ? numericValue.toFixed(2)
                 : value ?? '';
-              return `<td>${esc(displayValue)}</td>`;
+              return `<td>${index === ownerIndex ? engineerIdentityHtml(displayValue) : esc(displayValue)}</td>`;
             }).join('')}</tr>`).join('');
             empty.hidden = rows.length > 0; empty.textContent = search ? 'No rows match this search.' : 'This worksheet has no rows for the current year.';
             document.querySelector('#activity-record-count').textContent = `${rows.length} rows · ${sheet.name}`;
@@ -741,7 +744,7 @@
               if (key === 'good_bug_ratio') return percent(row[key], 1);
               if (key.endsWith('_rate')) return percent(row[key]);
               if (key === 'weighted_loading') return Number(row[key] || 0).toFixed(2);
-              return key === 'name' ? esc(row[key]) : count(row[key]);
+              return key === 'name' ? (tableName === 'engineer' && row.name !== 'Total' ? engineerIdentityHtml(row[key]) : esc(row[key])) : count(row[key]);
             };
             document.querySelector(`#${prefix}-head`).innerHTML = `<tr>${columns.map(([label, key]) => {
               const activeSort = key === sortState.key;
@@ -809,7 +812,7 @@
               return;
             }
             const total = { name: 'Total', ips_only_tat_hours: averageField(records, 'ips_only_tat_hours'), count: records.length };
-            const rowMarkup = row => `<tr><th scope="row">${esc(row.name)}</th><td>${formatTatDuration(row.ips_only_tat_hours)}</td><td>${row.count.toLocaleString()}</td></tr>`;
+            const rowMarkup = row => `<tr><th scope="row">${row.name === 'Total' ? esc(row.name) : engineerIdentityHtml(row.name)}</th><td>${formatTatDuration(row.ips_only_tat_hours)}</td><td>${row.count.toLocaleString()}</td></tr>`;
             host.innerHTML = `<table class="activity-table tat-table"><caption class="sr-only">IPS creation-to-closure average by reporter</caption><thead><tr>${sortHeader('Reporter', 'name', state)}${sortHeader('Average IPS created to closed', 'ips_only_tat_hours', state)}${sortHeader('IPS issue count', 'count', state)}</tr></thead><tbody>${groups.map(rowMarkup).join('')}</tbody><tfoot>${rowMarkup(total)}</tfoot></table>`;
           }
           function renderTurnaroundTable(containerId, groupKey, records) {
@@ -854,7 +857,7 @@
               ipsCount: records.filter(row => row.has_ips_title).length,
               jiraCount: records.filter(row => row.has_jira_title).length,
             };
-            const rowMarkup = group => `<tr><th scope="row">${esc(group.name)}</th><td>${formatTatDuration(group.averages[0])}</td><td>${formatTatDuration(group.averages[1])}</td><td>${formatTatDuration(group.averages[2])}</td><td>${group.ipsCount.toLocaleString()}</td><td>${group.jiraCount.toLocaleString()}</td></tr>`;
+            const rowMarkup = group => `<tr><th scope="row">${groupKey === 'reporter' && group.name !== 'Total' ? engineerIdentityHtml(group.name) : esc(group.name)}</th><td>${formatTatDuration(group.averages[0])}</td><td>${formatTatDuration(group.averages[1])}</td><td>${formatTatDuration(group.averages[2])}</td><td>${group.ipsCount.toLocaleString()}</td><td>${group.jiraCount.toLocaleString()}</td></tr>`;
             const headers = [
               [groupKey === 'reporter' ? 'Reporter' : 'Customer', 'name'],
               ['Average IPS to Jira', 'ips_tat_till_jira_hours'],
@@ -1031,15 +1034,22 @@
           const response = await fetch(`${API_BASE}/api/loading-v2`, { cache: 'no-store' }); if (!response.ok) throw new Error(`HTTP ${response.status}`);
         currentSnapshot = await response.json(); if (currentSnapshot.available === false) throw new Error(currentSnapshot.message || 'Source unavailable'); currentSnapshot.rows = Array.isArray(currentSnapshot.rows) ? currentSnapshot.rows : []; currentSnapshot.categories = Array.isArray(currentSnapshot.categories) ? currentSnapshot.categories : [];
         const missingIpsUrls = currentSnapshot.rows.some(row => Array.isArray(row.issue_details) && row.issue_details.some(issue => issue.ips_case_number && !/^https:\/\/[^/]+/i.test(String(issue.ips_url || ''))));
-        if (missingIpsUrls) {
+        const requiredMemberNames = new Set(['sam hsu']);
+        const missingRequiredMembers = [...requiredMemberNames].filter(name => !currentSnapshot.rows.some(row => String(row.name || '').trim().toLowerCase() === name));
+        if (missingIpsUrls || missingRequiredMembers.length) {
           try {
             const fallbackResponse = await fetch(`${API_BASE}/team_loading_latest.json`, { cache: 'no-store' });
             if (fallbackResponse.ok) {
               const fallbackSnapshot = await fallbackResponse.json();
-              const urlsByCase = new Map((Array.isArray(fallbackSnapshot.rows) ? fallbackSnapshot.rows : []).flatMap(row => Array.isArray(row.issue_details) ? row.issue_details : []).filter(issue => issue.ips_case_number && /^https:\/\/[^/]+/i.test(String(issue.ips_url || ''))).map(issue => [String(issue.ips_case_number), String(issue.ips_url)]));
+              const fallbackRows = Array.isArray(fallbackSnapshot.rows) ? fallbackSnapshot.rows : [];
+              missingRequiredMembers.forEach(name => {
+                const fallbackRow = fallbackRows.find(row => String(row.name || '').trim().toLowerCase() === name);
+                if (fallbackRow) currentSnapshot.rows.push(fallbackRow);
+              });
+              const urlsByCase = new Map(fallbackRows.flatMap(row => Array.isArray(row.issue_details) ? row.issue_details : []).filter(issue => issue.ips_case_number && /^https:\/\/[^/]+/i.test(String(issue.ips_url || ''))).map(issue => [String(issue.ips_case_number), String(issue.ips_url)]));
               currentSnapshot.rows.forEach(row => (Array.isArray(row.issue_details) ? row.issue_details : []).forEach(issue => { if (issue.ips_case_number && !/^https:\/\/[^/]+/i.test(String(issue.ips_url || ''))) issue.ips_url = urlsByCase.get(String(issue.ips_case_number)) || issue.ips_url || ''; }));
             }
-          } catch (error) { console.warn('Unable to load saved IPS links.', error); }
+          } catch (error) { console.warn('Unable to load saved loading details.', error); }
         }
         document.querySelector('#updated').textContent = currentSnapshot.generated_at ? new Date(currentSnapshot.generated_at).toLocaleString() : '-';
         const categorySelect = document.querySelector('#category-filter'); const selectedCategory = categorySelect.value || savedViewState.category || ''; categorySelect.innerHTML = '<option value="">All categories</option>'; currentSnapshot.categories.forEach(category => { const option = document.createElement('option'); option.value = category; option.textContent = category; categorySelect.appendChild(option); }); categorySelect.value = currentSnapshot.categories.includes(selectedCategory) ? selectedCategory : ''; saveViewState();
