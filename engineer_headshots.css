@@ -5,6 +5,7 @@
   gap: 9px;
   text-align: left;
 }
+.engineer-identity .engineer-name { text-decoration: inherit; }
 .engineer-headshot {
   display: block;
   flex: 0 0 30px;

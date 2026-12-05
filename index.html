@@ -212,6 +212,8 @@
     .tat-table tfoot td { color:#fff; background:#333; font-weight:700; }
     .tat-empty { padding:26px 20px; color:var(--muted); text-align:center; }
     .activity-empty { padding:34px 20px; color:var(--muted); text-align:center; }
+    .engineer-status-panel { overflow:hidden; }
+    .engineer-status-panel iframe { display:block; width:100%; height:calc(100vh - 190px); min-height:620px; border:0; background:#120805; }
     dialog { display:flex; flex-direction:column; width:min(700px,calc(100% - 28px)); max-height:84vh; padding:0; color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:8px; box-shadow:0 24px 70px rgba(21,28,39,.4); overflow:hidden; }
     dialog:not([open]) { display:none; }
     dialog::backdrop { background:rgba(21,28,39,.68); }
@@ -300,7 +302,12 @@
       <button class="view-tab" id="yearly-tab" data-view="yearly" type="button" role="tab" aria-selected="false" aria-controls="yearly-view" tabindex="-1">Yearly issues</button>
       <button class="view-tab" id="overview-tab" data-view="overview" type="button" role="tab" aria-selected="false" aria-controls="overview-view" tabindex="-1">Issues at a glance</button>
       <button class="view-tab" id="turnaround-tab" data-view="turnaround" type="button" role="tab" aria-selected="false" aria-controls="turnaround-view" tabindex="-1">Issue turnaround time</button>
+      <button class="view-tab" id="engineer-status-tab" data-view="engineer-status" type="button" role="tab" aria-selected="false" aria-controls="engineer-status-view" tabindex="-1">Engineer status</button>
     </div>
+    <section class="panel engineer-status-panel" id="engineer-status-view" role="tabpanel" aria-labelledby="engineer-status-tab" hidden>
+      <div class="panel-head"><h2>Engineer status</h2><span>Traditional Chinese profile and live workload</span></div>
+      <iframe id="engineer-status-frame" title="Engineer status profile" src="about:blank" loading="lazy"></iframe>
+    </section>
     <section class="panel" id="overview-view" role="tabpanel" aria-labelledby="overview-tab" hidden>
       <div class="panel-head"><h2>Issues at a glance</h2><span>2026 year to date</span></div>
       <p class="overview-status" id="overview-status" role="status" aria-live="polite">Select this tab to load annual issue data.</p>
@@ -978,21 +985,29 @@
             const loading = view === 'loading';
             const overview = view === 'overview';
             const turnaround = view === 'turnaround';
+            const engineerStatus = view === 'engineer-status';
             document.querySelector('#activity-tab').setAttribute('aria-selected', String(activity));
             document.querySelector('#loading-tab').setAttribute('aria-selected', String(loading));
             document.querySelector('#yearly-tab').setAttribute('aria-selected', String(view === 'yearly'));
             document.querySelector('#overview-tab').setAttribute('aria-selected', String(overview));
             document.querySelector('#turnaround-tab').setAttribute('aria-selected', String(turnaround));
+            document.querySelector('#engineer-status-tab').setAttribute('aria-selected', String(engineerStatus));
             document.querySelector('#activity-tab').tabIndex = activity ? 0 : -1;
             document.querySelector('#loading-tab').tabIndex = loading ? 0 : -1;
             document.querySelector('#yearly-tab').tabIndex = view === 'yearly' ? 0 : -1;
             document.querySelector('#overview-tab').tabIndex = overview ? 0 : -1;
             document.querySelector('#turnaround-tab').tabIndex = turnaround ? 0 : -1;
+            document.querySelector('#engineer-status-tab').tabIndex = engineerStatus ? 0 : -1;
             document.querySelector('#activity-view').hidden = !activity;
             document.querySelector('#loading-view').hidden = !loading;
             document.querySelector('#yearly-view').hidden = view !== 'yearly';
             document.querySelector('#overview-view').hidden = !overview;
             document.querySelector('#turnaround-view').hidden = !turnaround;
+            document.querySelector('#engineer-status-view').hidden = !engineerStatus;
+            if (engineerStatus) {
+              const frame = document.querySelector('#engineer-status-frame');
+              if (frame.src === 'about:blank' || frame.src.endsWith('/about:blank')) frame.src = 'team_member_profile.html';
+            }
             if (activity && !currentActivity.sheets.length) loadActivity();
             if (overview) loadIssueOverview();
             if ((view === 'yearly' || turnaround) && !yearlyLoaded) loadYearlyIssues(document.querySelector('#yearly-year').value || savedViewState.yearlyYear || '');
