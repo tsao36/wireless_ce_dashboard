@@ -991,6 +991,7 @@ def _load_test_team_loading() -> dict:
             weighted_category_rows,
             preferred_categories=category_order,
             issue_details_by_reporter=issue_details_by_reporter,
+            required_reporters=["Sam Hsu"],
         )
     finally:
         db.close()
@@ -1013,6 +1014,59 @@ def _load_test_team_loading() -> dict:
         "source_table": table_name,
         "jira_base_url": Sherlock.Jira.server.rstrip("/"),
     }
+
+
+API_PAYLOAD_FRESH_SECONDS = 120
+API_PAYLOAD_CACHE: dict[tuple, dict] = {}
+API_PAYLOAD_LOCK = threading.Lock()
+
+
+def _cached_api_payload(key: tuple, loader, force: bool = False) -> dict:
+    """Serve the last payload instantly; refresh in the background once it is stale."""
+    with API_PAYLOAD_LOCK:
+        entry = API_PAYLOAD_CACHE.setdefault(key, {"payload": None, "at": 0.0, "refreshing": False, "lock": threading.Lock()})
+        payload = entry["payload"]
+        stale = datetime.now().timestamp() - entry["at"] >= API_PAYLOAD_FRESH_SECONDS
+        start_background = payload is not None and stale and not force and not entry["refreshing"]
+        if start_background:
+            entry["refreshing"] = True
+
+    def refresh() -> dict:
+        with entry["lock"]:
+            started = datetime.now().timestamp()
+            if not force and entry["payload"] is not None and started - entry["at"] < API_PAYLOAD_FRESH_SECONDS:
+                return entry["payload"]
+            try:
+                result = loader()
+                entry.update(payload=result, at=datetime.now().timestamp())
+                return result
+            finally:
+                entry["refreshing"] = False
+
+    if start_background:
+        threading.Thread(target=refresh, daemon=True).start()
+        return payload
+    if payload is not None and not stale and not force:
+        return payload
+    return refresh()
+
+
+def _invalidate_api_payloads() -> None:
+    with API_PAYLOAD_LOCK:
+        for entry in API_PAYLOAD_CACHE.values():
+            entry["at"] = 0.0
+
+
+def _cached_team_loading(force: bool = False) -> dict:
+    return _cached_api_payload(("loading-v2",), _load_test_team_loading, force)
+
+
+def _cached_yearly_issues(selected_year: int | None, source_table: str, force: bool = False) -> dict:
+    return _cached_api_payload(
+        ("yearly-issues", selected_year, source_table),
+        lambda: _load_yearly_issues(selected_year, source_table),
+        force,
+    )
 
 
 def _warm_test_team_loading_resources() -> None:
@@ -2536,10 +2590,11 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
             self._send_yearly_issues(
                 query.get("year", [None])[0],
                 query.get("source", [FIELD_ISSUE_TABLE])[0],
+                query.get("refresh", ["0"])[0] == "1",
             )
             return
         if parsed.path == "/api/loading-v2":
-            self._send_test_team_loading()
+            self._send_test_team_loading(parse_qs(parsed.query).get("refresh", ["0"])[0] == "1")
             return
         if parsed.path == "/api/category-prediction":
             self._send_category_prediction()
@@ -2752,7 +2807,7 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
                 HTTPStatus.INTERNAL_SERVER_ERROR,
             )
 
-    def _send_yearly_issues(self, year_text: str | None, source_table: str) -> None:
+    def _send_yearly_issues(self, year_text: str | None, source_table: str, force: bool = False) -> None:
         try:
             selected_year = int(year_text) if year_text else None
             if selected_year is not None and not 1900 <= selected_year <= 2200:
@@ -2761,16 +2816,18 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
             self._send_json({"message": "Year must be a valid four-digit calendar year."}, HTTPStatus.BAD_REQUEST)
             return
         try:
-            self._send_json(_load_yearly_issues(selected_year, source_table))
+            if source_table not in {FIELD_ISSUE_TABLE, TEAM_LOADING_TEST_TABLE}:
+                raise ValueError("Unsupported issue source table")
+            self._send_json(_cached_yearly_issues(selected_year, source_table, force))
         except Exception as exc:
             self._send_json(
                 {"message": f"Unable to query {source_table} ({type(exc).__name__})."},
                 HTTPStatus.INTERNAL_SERVER_ERROR,
             )
 
-    def _send_test_team_loading(self) -> None:
+    def _send_test_team_loading(self, force: bool = False) -> None:
         try:
-            self._send_json(_load_test_team_loading())
+            self._send_json(_cached_team_loading(force))
         except Exception as exc:
             self._send_json(
                 {"available": False, "rows": [], "message": f"Unable to query {TEAM_LOADING_TEST_TABLE} ({type(exc).__name__})."},
@@ -2800,7 +2857,9 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
             if not isinstance(payload, dict):
                 raise ValueError("Invalid request body.")
-            self._send_json(_save_category_review(payload))
+            result = _save_category_review(payload)
+            _invalidate_api_payloads()
+            self._send_json(result)
         except ValueError as exc:
             self._send_json({"message": str(exc)}, HTTPStatus.BAD_REQUEST)
         except Exception as exc:
@@ -2903,7 +2962,12 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
 
 def _warm_caches() -> None:
     """Pre-load the slow data and Reader predictions used by active loading."""
-    for name, loader in (("activity workbook", _load_activity_workbook), ("category queue", _cached_category_queue)):
+    for name, loader in (
+        ("activity workbook", _load_activity_workbook),
+        ("category queue", _cached_category_queue),
+        ("team loading", _cached_team_loading),
+        ("yearly issues", lambda: _cached_yearly_issues(None, TEAM_LOADING_TEST_TABLE)),
+    ):
         try:
             loader()
             print(f"[dashboard] Warmed {name} cache.")
