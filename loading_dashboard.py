@@ -99,6 +99,9 @@ LOADING_REFRESH_SECONDS = 600
 FIELD_ISSUE_TABLE = "ips_jira_bugs_v2"
 FIELD_ISSUE_KEYWORD = "field issue"
 TEAM_LOADING_TEST_TABLE = "ips_jira_bugs_v2"
+# Issues created before this year were never migrated to ips_jira_bugs_v2.
+LEGACY_ISSUE_TABLE = "ips_jira_bugs"
+LEGACY_ISSUE_CUTOFF_YEAR = 2026
 FIELD_ISSUE_DETAIL_COLUMNS = (
     "ips_case_number",
     "ips_title",
@@ -674,6 +677,8 @@ def _load_yearly_issues(
             source_tables = [source_table]
             if source_table == TEAM_LOADING_TEST_TABLE:
                 source_tables.insert(0, FIELD_ISSUE_TABLE)
+                source_tables.append(LEGACY_ISSUE_TABLE)
+            use_legacy = LEGACY_ISSUE_TABLE in source_tables
 
             available_by_table: dict[str, set[str]] = {}
             years_by_table: dict[str, list[int]] = {}
@@ -714,8 +719,12 @@ def _load_yearly_issues(
                     tuple(year_query_tables),
                 )
                 for table_name, issue_year in cursor.fetchall():
-                    if issue_year is not None:
-                        years_by_table[table_name].append(int(issue_year))
+                    if issue_year is None:
+                        continue
+                    is_legacy_year = int(issue_year) < LEGACY_ISSUE_CUTOFF_YEAR
+                    if use_legacy and is_legacy_year != (table_name == LEGACY_ISSUE_TABLE):
+                        continue
+                    years_by_table[table_name].append(int(issue_year))
             years = sorted({year for table_years in years_by_table.values() for year in table_years}, reverse=True)
             if selected_year is None:
                 selected_year = CURRENT_YEAR if CURRENT_YEAR in years else (years[0] if years else CURRENT_YEAR)
