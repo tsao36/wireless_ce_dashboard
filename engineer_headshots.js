@@ -4,8 +4,10 @@
   const HEADSHOT_DIRECTORY = 'CE_Team_Headshots_Named/';
   const headshots = {
     'alex huang': 'Alex_Huang_Slide_46.png',
+    'alexx huang': 'Alex_Huang_Slide_46.png',
     'angus cheng': 'Angus_Cheng_Slide_46.png',
     'ariel fan': 'Ariel_Fan_Slide_46.png',
+    'arielx fan': 'Ariel_Fan_Slide_46.png',
     'ben lai': 'Ben_Lai_Slide_46.png',
     'bingyue': 'Bingyue_Slide_45.png',
     'bingyue sun': 'Bingyue_Slide_45.png',
@@ -27,6 +29,7 @@
     'kj': 'KJ_Slide_44.png',
     'kj fang': 'KJ_Slide_44.png',
     'lydia chien': 'Lydia_Chien_Slide_44.png',
+    'lydiax chien': 'Lydia_Chien_Slide_44.png',
     'margo lai': 'Margo_Lai_Slide_46.png',
     'matt chen': 'Matt_Chen_Slide_45.png',
     'minjie wang': 'Minjie_Wang_Slide_46.png',
