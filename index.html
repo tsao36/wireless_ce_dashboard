@@ -385,7 +385,7 @@
   <dialog id="weights-modal" aria-labelledby="weights-title"><div class="modal-head"><h2 id="weights-title">Current loading weights</h2><button class="modal-close" type="button" id="close-weights" aria-label="Close weights">&times;</button></div><div class="modal-body" id="weights-body"><p class="modal-note">Loading weight configuration...</p></div></dialog>
   <dialog id="calculation-modal" aria-labelledby="calculation-title"><div class="modal-head"><h2 id="calculation-title">Weighted loading calculation</h2><button class="modal-close" type="button" id="close-calculation" aria-label="Close calculation">&times;</button></div><div class="modal-body" id="calculation-body"></div></dialog>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-  <script src="engineer_headshots.js"></script>
+  <script src="engineer_headshots.js?v=2"></script>
   <script>
     const API_BASE = window.location.protocol === 'file:' ? 'http://127.0.0.1:8010' : '';
     const HSD_BASE_URL = 'https://hsdes.intel.com/appstore/article-one/#/';
@@ -1006,7 +1006,7 @@
             document.querySelector('#engineer-status-view').hidden = !engineerStatus;
             if (engineerStatus) {
               const frame = document.querySelector('#engineer-status-frame');
-              if (frame.src === 'about:blank' || frame.src.endsWith('/about:blank')) frame.src = 'team_member_profile.html';
+              if (frame.src === 'about:blank' || frame.src.endsWith('/about:blank')) frame.src = 'team_member_profile.html?v=3';
             }
             if (activity && !currentActivity.sheets.length) loadActivity();
             if (overview) loadIssueOverview();
