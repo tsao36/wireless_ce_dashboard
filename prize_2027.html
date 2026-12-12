@@ -243,6 +243,22 @@
       font: 700 48px/1 var(--sans);
     }
     .rarity-badge small { font: 700 11px/1 var(--sans); text-transform: uppercase; }
+    .sold-out-badge {
+      position: absolute;
+      inset: 50% auto auto 50%;
+      transform: translate(-50%, -50%) rotate(-4deg);
+      z-index: 2;
+      min-width: 70%;
+      padding: 12px 14px;
+      border: 3px solid #fff;
+      color: #fff;
+      background: rgba(184, 50, 42, .94);
+      box-shadow: 0 4px 18px rgba(0, 0, 0, .42);
+      text-align: center;
+      font: 900 28px/1 var(--sans);
+      letter-spacing: 0;
+    }
+    .prize-card.sold-out .prize img { filter: grayscale(.35) brightness(.72); }
     .prize:hover .prize-label, .prize:focus-visible .prize-label { opacity: 1; }
     .prize-vote {
       display:flex;
@@ -446,6 +462,8 @@
     let likedPhotoId = '';
     let activeRarityFilter = 'All';
     let pendingSwap = null;
+    let replacementsApplied = false;
+    const gradeByIndex = {};
     let lastSwapMessage = '';
     const rarityByPhotoKey = new Map(Object.entries({
       A: 'jKDQHC8Kl6im vd1-1_yHypnj IjcCFPKVTNCz WNWzoBC9Eomg _j4i_8EKbME6 qKn_ZabTD_CA wfSESE__6iG_ ZeEEHi9m-5S0 G8krSEKWn6Mo 0fInkfzkYEHe',
@@ -464,7 +482,25 @@
     }
     function rarityAt(index) {
       const key = photoKey(index);
+      if (Object.prototype.hasOwnProperty.call(gradeByIndex, index)) return gradeByIndex[index];
       return rarityOverrides[key] || rarityByPhotoKey.get(key) || '';
+    }
+    function applyPrizeReplacements(urls, ids) {
+      if (replacementsApplied || urls.length < 134 || ids.length < 134) return;
+      replacementsApplied = true;
+      const pairs = [[11, 5, 'A'], [17, 122, 'A'], [44, 14, 'C'], [89, 83, 'C'], [106, 86, 'C'], [130, 92, 'C'], [100, 3, 'E', ''], [115, 8, 'E', '']];
+      pairs.forEach(([soldOutIndex, candidateIndex, soldOutGrade, candidateOldGrade]) => {
+        const soldOutArrayIndex = soldOutIndex - 1;
+        const candidateArrayIndex = candidateIndex - 1;
+        const soldOutUrl = urls[soldOutArrayIndex];
+        const soldOutId = ids[soldOutArrayIndex];
+        urls[soldOutArrayIndex] = urls[candidateArrayIndex];
+        ids[soldOutArrayIndex] = ids[candidateArrayIndex];
+        urls[candidateArrayIndex] = soldOutUrl;
+        ids[candidateArrayIndex] = soldOutId;
+        gradeByIndex[soldOutArrayIndex] = candidateOldGrade === undefined ? soldOutGrade : candidateOldGrade;
+        gradeByIndex[candidateArrayIndex] = soldOutGrade;
+      });
     }
     function redrawGallery() {
       renderedSignature = '';
@@ -474,6 +510,12 @@
       localStorage.setItem(rarityOverrideStorageKey, JSON.stringify(rarityOverrides));
     }
     const voterStorageKey = 'prize-2027-voter';
+    const soldOutStorageKey = 'prize-2027-sold-out';
+    let soldOutByIndex = {};
+    try { soldOutByIndex = JSON.parse(localStorage.getItem(soldOutStorageKey) || '{}'); } catch (error) { soldOutByIndex = {}; }
+    [44, 17, 11, 89, 106, 130].forEach(index => { soldOutByIndex[index] = true; });
+    localStorage.setItem(soldOutStorageKey, JSON.stringify(soldOutByIndex));
+
     let voterId = localStorage.getItem(voterStorageKey) || '';
     if (!voterId && window.crypto?.randomUUID) {
       voterId = window.crypto.randomUUID();
@@ -484,6 +526,7 @@
       const signature = JSON.stringify({ urls, ids, counts, liked, rarityOverrides, activeRarityFilter, pendingSwap, lastSwapMessage });
       if (signature === renderedSignature) return;
       renderedSignature = signature;
+      applyPrizeReplacements(urls, ids);
       imageUrls = urls;
       photoIds = ids;
       likeCounts = counts || {};
@@ -506,13 +549,14 @@
         const liked = photoId && photoId === likedPhotoId;
         const rank = ranks.get(photoId);
         const votingAvailable = window.location.protocol !== 'file:' && Boolean(photoId && voterId);
-        const hidden = activeRarityFilter !== 'All' && rarity !== activeRarityFilter;
-        return `<div class="prize-card" data-rarity="${rarity}" style="animation-delay:${Math.min(index * 35, 500)}ms" ${hidden ? 'hidden' : ''}>
+        const soldOut = Boolean(soldOutByIndex[index + 1]);
+        const hidden = activeRarityFilter !== 'All' && (!soldOut && rarity !== activeRarityFilter);
+        return `<div class="prize-card${soldOut ? ' sold-out' : ''}" data-rarity="${soldOut ? '' : rarity}" style="animation-delay:${Math.min(index * 35, 500)}ms" ${hidden ? 'hidden' : ''}>
           <button class="prize" type="button" data-index="${index}" aria-label="${pendingSwap ? `Select prize ${index + 1} to swap category with` : `Open prize photo ${index + 1}`}${rarity ? `, estimated rarity ${rarity}` : ''}">
             <img src="${url}" alt="2027 prize ${index + 1}" loading="${index < 8 ? 'eager' : 'lazy'}" referrerpolicy="no-referrer">
             <span class="prize-number" aria-hidden="true">${index + 1}</span>
-            ${rarity ? `<span class="rarity-badge" aria-hidden="true"><small>Est.</small> ${rarity}</span>` : ''}
-            <span class="prize-label"><span>Prize ${String(index + 1).padStart(2, '0')}</span><span>${pendingSwap ? 'Select to swap' : 'View'}</span></span>
+            ${soldOut ? '<span class="sold-out-badge" aria-hidden="true">SOLD OUT</span>' : (rarity ? `<span class="rarity-badge" aria-hidden="true"><small>Est.</small> ${rarity}</span>` : '')}
+            <span class="prize-label"><span>Prize ${String(index + 1).padStart(2, '0')}</span><span>${soldOut ? 'Sold out' : (pendingSwap ? 'Select to swap' : 'View')}</span></span>
           </button>
           <div class="prize-vote"><button class="like-button" type="button" data-photo-id="${photoId}" aria-pressed="${liked}" ${votingAvailable ? '' : 'disabled'} aria-label="${liked ? 'Unlike' : 'Like'} prize ${index + 1}">${liked ? '♥ Liked' : '♡ Like'} · ${count}</button><button class="rarity-edit" type="button" data-index="${index}" ${rarity && !pendingSwap ? '' : 'disabled'}>Edit ${rarity || '?'}</button><span class="prize-rank">${rank ? `#${rank} most wanted` : count ? `${count} like${count === 1 ? '' : 's'}` : 'No likes yet'}</span></div>
         </div>`;
