@@ -462,8 +462,6 @@
     let likedPhotoId = '';
     let activeRarityFilter = 'All';
     let pendingSwap = null;
-    let replacementsApplied = false;
-    const gradeByIndex = {};
     let lastSwapMessage = '';
     const rarityByPhotoKey = new Map(Object.entries({
       A: 'jKDQHC8Kl6im vd1-1_yHypnj IjcCFPKVTNCz WNWzoBC9Eomg _j4i_8EKbME6 qKn_ZabTD_CA wfSESE__6iG_ ZeEEHi9m-5S0 G8krSEKWn6Mo 0fInkfzkYEHe',
@@ -482,25 +480,7 @@
     }
     function rarityAt(index) {
       const key = photoKey(index);
-      if (Object.prototype.hasOwnProperty.call(gradeByIndex, index)) return gradeByIndex[index];
       return rarityOverrides[key] || rarityByPhotoKey.get(key) || '';
-    }
-    function applyPrizeReplacements(urls, ids) {
-      if (replacementsApplied || urls.length < 134 || ids.length < 134) return;
-      replacementsApplied = true;
-      const pairs = [[11, 5, 'A'], [17, 122, 'A'], [44, 14, 'C'], [89, 83, 'C'], [106, 86, 'C'], [130, 92, 'C'], [100, 3, 'E', ''], [115, 8, 'E', '']];
-      pairs.forEach(([soldOutIndex, candidateIndex, soldOutGrade, candidateOldGrade]) => {
-        const soldOutArrayIndex = soldOutIndex - 1;
-        const candidateArrayIndex = candidateIndex - 1;
-        const soldOutUrl = urls[soldOutArrayIndex];
-        const soldOutId = ids[soldOutArrayIndex];
-        urls[soldOutArrayIndex] = urls[candidateArrayIndex];
-        ids[soldOutArrayIndex] = ids[candidateArrayIndex];
-        urls[candidateArrayIndex] = soldOutUrl;
-        ids[candidateArrayIndex] = soldOutId;
-        gradeByIndex[soldOutArrayIndex] = candidateOldGrade === undefined ? soldOutGrade : candidateOldGrade;
-        gradeByIndex[candidateArrayIndex] = soldOutGrade;
-      });
     }
     function redrawGallery() {
       renderedSignature = '';
@@ -512,8 +492,8 @@
     const voterStorageKey = 'prize-2027-voter';
     const soldOutStorageKey = 'prize-2027-sold-out';
     let soldOutByIndex = {};
-    try { soldOutByIndex = JSON.parse(localStorage.getItem(soldOutStorageKey) || '{}'); } catch (error) { soldOutByIndex = {}; }
-    [44, 17, 11, 89, 106, 130].forEach(index => { soldOutByIndex[index] = true; });
+    try { soldOutByIndex = {}; } catch (error) { soldOutByIndex = {}; }
+    [17, 86, 92, 97, 5, 83].forEach(index => { soldOutByIndex[index] = true; });
     localStorage.setItem(soldOutStorageKey, JSON.stringify(soldOutByIndex));
 
     let voterId = localStorage.getItem(voterStorageKey) || '';
@@ -526,7 +506,6 @@
       const signature = JSON.stringify({ urls, ids, counts, liked, rarityOverrides, activeRarityFilter, pendingSwap, lastSwapMessage });
       if (signature === renderedSignature) return;
       renderedSignature = signature;
-      applyPrizeReplacements(urls, ids);
       imageUrls = urls;
       photoIds = ids;
       likeCounts = counts || {};
