@@ -494,10 +494,20 @@ def _field_issue_active_expr(available: set[str]) -> str:
             return "NULL"
         return f"NULLIF(NULLIF(UPPER(TRIM({column}::text)), ''), 'NA')"
 
-    bug, ips, jira = status("bug_status"), status("ips_status"), status("jira_status")
-    # bug_status wins; otherwise closed if any present IPS/Jira status is closed, and no status at all is not active.
+    bug, ips, ips_sub, jira = (
+        status("bug_status"),
+        status("ips_status"),
+        status("ips_sub_status"),
+        status("jira_status"),
+    )
+    close_pending = (
+        "('CLOSED', 'CLOSE-PENDING', 'CLOSE PENDING', 'CLOSE_PENDING', "
+        "'PENDING-CLOSED', 'PENDING CLOSED', 'PENDING_CLOSED')"
+    )
+    # Substatus close-pending and main closed statuses are inactive; otherwise Jira/IPS open states remain active.
     return (
-        f"(CASE WHEN {bug} IS NOT NULL THEN {bug} <> 'CLOSED' "
+        f"(CASE WHEN {ips_sub} IS NOT NULL AND {ips_sub} IN {close_pending} THEN FALSE "
+        f"WHEN {bug} IS NOT NULL THEN {bug} <> 'CLOSED' "
         f"WHEN {ips} IS NULL AND {jira} IS NULL THEN FALSE "
         f"ELSE COALESCE({ips}, '') <> 'CLOSED' AND COALESCE({jira}, '') NOT IN ('CLOSED', 'VERIFY', 'IMPLEMENTED') END)"
     )
