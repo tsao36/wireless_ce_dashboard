@@ -493,7 +493,7 @@
     const soldOutStorageKey = 'prize-2027-sold-out';
     let soldOutByIndex = {};
     try { soldOutByIndex = {}; } catch (error) { soldOutByIndex = {}; }
-    [17, 86, 92, 97, 5, 83].forEach(index => { soldOutByIndex[index] = true; });
+    [44, 17, 11, 89, 106, 130].forEach(index => { soldOutByIndex[index] = true; });
     localStorage.setItem(soldOutStorageKey, JSON.stringify(soldOutByIndex));
 
     let voterId = localStorage.getItem(voterStorageKey) || '';
