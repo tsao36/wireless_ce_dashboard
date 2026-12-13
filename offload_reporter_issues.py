@@ -2647,6 +2647,7 @@ def _build_weighted_summary(
     count_profile: str = "offload",
     model_config: Optional[Tuple[Dict[str, Any], Tuple[Dict[str, Any], Dict[str, Any], float]]] = None,
     category_overrides: Optional[Dict[str, str]] = None,
+    case_reader_predictions: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Tuple[Dict[str, Dict[str, float]], List[Dict[str, Any]], Dict[str, List[Dict[str, Any]]]]:
     try:
         from issue_category_model import (
@@ -2658,7 +2659,7 @@ def _build_weighted_summary(
         LOG.warning("Category weighting disabled (dependency/import issue): %s", exc)
         return {}, [], {}
 
-    if not model_path or not os.path.exists(model_path):
+    if case_reader_predictions is None and (not model_path or not os.path.exists(model_path)):
         LOG.warning("Category weighting disabled: model file not found (%s)", model_path)
         return {}, [], {}
 
@@ -2697,6 +2698,7 @@ def _build_weighted_summary(
         category_technology_weights=category_technology_weights,
         default_weight=default_weight,
         category_overrides=category_overrides,
+        case_reader_predictions=case_reader_predictions,
     )
 
     weighted_uips_by_reporter: Dict[str, float] = {}
@@ -2766,6 +2768,9 @@ def _build_weighted_summary(
         issue_details.setdefault(reporter, []).append({
             "source_type": source_type,
             "category": category,
+            "category_method": str(row.get("category_method") or ""),
+            "category_reason": str(row.get("category_reason") or ""),
+            "category_confidence": row.get("category_confidence"),
             "issue_weight": 1.0 if source_type == "hsd" else float(row.get("issue_weight") or 0.0),
             "ips_case_number": str(row.get("ips_case_number") or "").strip(),
             "technology": str(row.get("technology") or "").strip(),

@@ -852,6 +852,7 @@ def _llm_predict_category(
     technology: str,
     categories: List[str],
     model: str = "",
+    decision: Dict[str, str] | None = None,
 ) -> Tuple[str, float] | None:
     response = _llm_predict_category_response(
         title=title,
@@ -863,6 +864,8 @@ def _llm_predict_category(
     )
     if response is None:
         return None
+    if decision is not None:
+        decision.update(method="LLM", reason=response.get("reasoning") or "The language model classified the issue.")
     return response["primary_category"], response["confidence"]
 
 
@@ -1054,12 +1057,15 @@ def classify_issue_title(
     description: str | Dict[str, Any] = "",
     structured_context: Dict[str, Any] | None = None,
     use_llm: bool = True,
+    decision: Dict[str, str] | None = None,
 ) -> Tuple[str, float]:
     pipeline = model_bundle.get("pipeline")
     title_text = _clean_text(title)
 
     rule_category = _tier1_rule_category(title_text, technology)
     if rule_category:
+        if decision is not None:
+            decision.update(method="Rule", reason="A software or ICPS/Killer rule matched the title and technology.")
         return rule_category, 1.0
 
     context = structured_context or (description if isinstance(description, dict) else None)
@@ -1070,6 +1076,8 @@ def classify_issue_title(
     if not structured_model:
         overridden = _override_category_from_text(title_text)
         if overridden:
+            if decision is not None:
+                decision.update(method="Title rule", reason="A high-precision title pattern matched.")
             return overridden, 0.99
 
     labels = [str(x).strip() for x in (model_bundle.get("labels") or []) if str(x).strip()]
@@ -1080,6 +1088,7 @@ def classify_issue_title(
             predicted_category=predicted_category,
             technology=technology,
             categories=labels,
+            decision=decision,
         )
         if llm_result is not None:
             raw_category, confidence = llm_result
@@ -1087,8 +1096,12 @@ def classify_issue_title(
 
     if pipeline is None:
         # Last-resort fallback when running pure-LLM mode without a model artifact.
+        if decision is not None:
+            decision.update(method="Fallback", reason="No category model was available; the issue needs triage.")
         return "Need-Triage", 0.0
 
+    if decision is not None:
+        decision.update(method="Machine learning", reason="The category model classified the issue.")
     if feature_mode == "dual_structured_v2":
         raw_category, confidence, _secondary = _predict_dual_feature_model(model_bundle, title_text, technology, context)
         return _normalize_predicted_category(raw_category), confidence
@@ -1268,10 +1281,11 @@ def classify_and_weight_rows(
     category_technology_weights: Dict[str, float],
     default_weight: float,
     category_overrides: Dict[str, str] | None = None,
+    case_reader_predictions: Dict[str, Dict[str, Any]] | None = None,
 ) -> List[Dict[str, Any]]:
     source_rows = list(rows)
     batch_predictions = None
-    if model_bundle.get("feature_mode") == "dual_structured_v2" and _PREDICT_BACKEND == "ml":
+    if case_reader_predictions is None and model_bundle.get("feature_mode") == "dual_structured_v2" and _PREDICT_BACKEND == "ml":
         batch_predictions = _batch_dual_feature_predictions(source_rows, model_bundle)
 
     output: List[Dict[str, Any]] = []
@@ -1280,31 +1294,49 @@ def classify_and_weight_rows(
         description = _clean_text(row.get("description") or row.get("ips_description") or row.get("jira_description"))
         llm_pred = _clean_text(row.get("predicted_category"))
         tech = _clean_text(row.get("technology"))
-        if batch_predictions is None:
+        decision: Dict[str, str] = {}
+        if case_reader_predictions is not None:
+            prediction = case_reader_predictions.get(category_override_key(row)) or {}
+            category = _clean_text(prediction.get("category"))
+            confidence = float(prediction.get("confidence") or 0.0)
+            if category:
+                decision.update(method="Case Reader (microsoft-decision-1.1)", reason=_clean_text(prediction.get("reasoning")) or "The Case Reader classified the issue.")
+            else:
+                category = "Pending Case Reader"
+                decision.update(method="Case Reader pending", reason="The decision is unavailable or has no matching dashboard category.")
+        elif batch_predictions is None:
             category, confidence = classify_issue_title(
                 model_bundle,
                 title,
                 predicted_category=llm_pred,
                 technology=tech,
                 description=description,
+                decision=decision,
             )
         else:
             category, confidence = batch_predictions[position]
+            if _tier1_rule_category(title, tech):
+                decision.update(method="Rule", reason="A software or ICPS/Killer rule matched the title and technology.")
+            else:
+                decision.update(method="Machine learning", reason="The category model classified the issue.")
 
         # Rule override: BT issues containing "mute" should be treated as Audio.
-        if _norm_technology(tech) == "bt" and "mute" in title.lower():
+        if case_reader_predictions is None and _norm_technology(tech) == "bt" and "mute" in title.lower():
             category = "Audio"
+            decision.update(method="BT title rule", reason="Bluetooth issue title contains 'mute'.")
 
-        if row.get("is_field_issue") and _norm_technology(tech) in {"wifi", "bt"}:
+        if case_reader_predictions is None and row.get("is_field_issue") and _norm_technology(tech) in {"wifi", "bt"}:
             category = "Field Issue"
+            decision.update(method="Field issue rule", reason="The issue is marked as a WiFi or Bluetooth field issue.")
 
-        override = (category_overrides or {}).get(category_override_key(row))
+        override = (category_overrides or {}).get(category_override_key(row)) if case_reader_predictions is None else None
         non_wireless = override == NON_WIRELESS_OVERRIDE
         if override:
             category = "Not Wireless" if non_wireless else override
             confidence = 1.0
+            decision.update(method="Human review", reason="A reviewer selected this category.")
 
-        weight = 0.0 if non_wireless else calculate_weight_for_category(
+        weight = 0.0 if non_wireless or category == "Pending Case Reader" else calculate_weight_for_category(
             category,
             category_weights,
             category_technology_weights,
@@ -1314,6 +1346,8 @@ def classify_and_weight_rows(
         enriched = dict(row)
         enriched["predicted_human_category"] = category
         enriched["category_confidence"] = round(float(confidence), 4)
+        enriched["category_method"] = decision.get("method", "")
+        enriched["category_reason"] = decision.get("reason", "")
         enriched["issue_weight"] = float(weight)
         output.append(enriched)
     return output

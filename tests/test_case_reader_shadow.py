@@ -11,6 +11,38 @@ from handsfree_case_reader_handoff.case_domain_reader import CaseDomainReader
 
 
 class CaseReaderShadowAdapterTests(unittest.TestCase):
+    def test_running_backfill_queues_other_views(self):
+        state = {"running": True, "queue_signature": "active", "failed_at": None}
+        queue = {"123": {"ips_title": "Issue"}}
+        with (patch.dict(loading_dashboard.CASE_READER_STATE, state, clear=True),
+              patch.object(loading_dashboard, "_case_reader_enabled", return_value=True),
+              patch.object(loading_dashboard, "_hydrate_case_reader_cache", return_value=False)):
+            loading_dashboard._start_case_reader_backfill(queue)
+            self.assertEqual(loading_dashboard.CASE_READER_STATE["pending_queue"], queue)
+
+    def test_only_unrefined_microsoft_decisions_are_used_for_loading(self):
+        valid = {"model": "microsoft-decision-1.1", "prompt_version": loading_dashboard.CASE_READER_PROMPT_VERSION,
+                 "extraction_model": "gpt-5.4-mini", "refined": False, "category": "Audio"}
+        cache = {"00123": valid, "2": {**valid, "refined": True},
+                 "3": {**valid, "model": "gpt-5.4-mini"}, "4": {**valid, "prompt_version": "old"},
+                 "5": {key: value for key, value in valid.items() if key != "refined"}}
+        with patch.object(loading_dashboard, "_read_json", return_value=cache):
+            self.assertEqual(loading_dashboard._case_reader_only_predictions(), {"123": valid})
+
+    def test_yearly_weighting_uses_reader_and_marks_missing_decisions(self):
+        rows = [
+            {"group_name": "Engineer A", "source_type": "jira", "jira_id": "WIFI-1", "title": "mute", "technology": "BT"},
+            {"group_name": "Engineer A", "source_type": "ips", "ips_case_number": "2", "title": "other", "technology": "WiFi"},
+            {"group_name": "Engineer A", "source_type": "hsd", "title": "HSD"},
+        ]
+        with (patch.object(loading_dashboard, "yearly_weight_rows", return_value=rows),
+              patch.object(loading_dashboard, "_case_reader_only_predictions", return_value={"WIFI-1": {"category": "Connectivity"}}),
+              patch.object(issue_category_model, "load_weight_map", return_value=({"connectivity": 2.0}, {}, 1.0)),
+              patch.object(issue_category_model, "classify_issue_title", side_effect=AssertionError("unexpected classifier"))):
+            totals, note = loading_dashboard._yearly_weighted_loading([], "engineer")
+        self.assertEqual(totals, {"engineer a": 3.0})
+        self.assertIn("1 issues", note)
+
     def test_checklist_outputs_map_only_to_supported_dashboard_categories(self):
         expected = {
             ("Connectivity", "Connectivity"): "Connectivity",
@@ -379,6 +411,7 @@ class CaseReaderShadowAdapterTests(unittest.TestCase):
         }
         with (
             patch.object(loading_dashboard, "_read_json", return_value={}),
+            patch.object(loading_dashboard, "_fetch_ips_details", return_value={}),
             patch.object(loading_dashboard, "_fetch_case_reader_comments", return_value={}) as ips_comments,
             patch.object(loading_dashboard, "_fetch_case_reader_jira_comments", return_value={}),
             patch.object(loading_dashboard, "_get_case_reader", return_value=reader),

@@ -52,10 +52,24 @@ Ensure `.env` contains valid DB and Graph API credentials:
 - `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASS`
 - `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `GRAPH_CLIENT_SECRET`, `GRAPH_SENDER_UPN`
 
+### Deploy Dashboard Changes
+Run [Launch-WirelessCEDashboard.ps1](Launch-WirelessCEDashboard.ps1) from an administrator PowerShell window to restart the running backend with the latest code before opening the dashboard. If the backend is stopped, the launcher starts it and waits for a healthy response.
+
+After changing Python backend code, run the following from an administrator PowerShell window on the dashboard server:
+
+```powershell
+& 'C:\Wireless_CFE_App\wireless_ce_dashboard\Deploy-Dashboard.ps1'
+```
+
+The command restarts the existing supervised backend and checks that the shared dashboard responds on its configured local port. It does not start a second server. Run it with `-CheckOnly` to check availability without restarting. The existing supervisor must already be configured to restart the backend; failures are reported rather than starting a competing process. Refresh open browser tabs after deployment.
+
 The Jira Cloud base URL defaults to `https://jira.idoc.intel.com`. For example, the issue `WIFI-335395` opens at `https://jira.idoc.intel.com/browse/WIFI-335395`. Set `JIRA_CLOUD_SERVER` to override the base URL; use only the host/base path, without `/browse/<issue-key>`. The retired Data Center host is not used. Existing connector credentials are still read from `JIRA_USER` and `JIRA_PASSWORD`. Confirm the required Cloud authentication procedure with the internal Jira automation runbook before configuring those credentials.
 
-### Issue Category Shadow Comparison
-The category review page can run the checklist-based case reader alongside ML, the hybrid router, and both LLM predictors. It is disabled by default because it sends internal IPS comments to the configured LLM and makes one additional request per issue. After approving that processing, set `CASE_READER_ENABLED=1` in `.env`; `CASE_READER_MODEL` optionally selects a model and otherwise uses the primary configured LLM. The shadow never affects weighted loading or hybrid routing. Checklist outcomes without a direct dashboard-category equivalent are shown but excluded from its accuracy denominator. This adapter currently fetches case comments and IPS description/environment details; attachment metadata and image descriptions are not collected.
+### Case Reader Categories
+Current Team Loading and Yearly Issues use only Case Reader decisions from `microsoft-decision-1.1` for IPS and Jira category weighting. Other model predictions, rules, and manual reviews do not override those decisions. HSDs remain uncategorized with a fixed weight of one. Decisions that are missing or do not map to a dashboard category are excluded from weighted totals and shown as pending, so those totals are incomplete until a mapped decision is available.
+
+Case Reader runs asynchronously when `CASE_READER_ENABLED=1` and sends available issue text and comments to the configured service. The standard dashboard batch sets this flag by default. Existing unrefined Microsoft decisions can be reused; decisions refined by another model are recalculated. Historical backfills may take time. Attachment metadata and image descriptions are not collected.
+
 
 ### 3. Category Review Reminder Email (SMTP)
 `category_review_reminder.py` emails each engineer their current-year IPS issues that still need a category review, with a link to `category_prediction.html?reviewer=<name>`. SMTP settings are read from `.env` in the project root, so no credentials are needed on the command line, in Task Scheduler, or in deployment scripts.

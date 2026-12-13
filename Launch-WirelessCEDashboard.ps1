@@ -2,6 +2,7 @@ $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $DashboardUrl = "http://127.0.0.1:8010/"
 $BatchPath = Join-Path $Root "run_loading_dashboard.bat"
+$DeployPath = Join-Path $Root "Deploy-Dashboard.ps1"
 $TaskName = "Wireless CE Dashboard Backend"
 
 function Test-DashboardReady {
@@ -16,7 +17,9 @@ function Test-DashboardReady {
     }
 }
 
-if (-not (Test-DashboardReady)) {
+if (Test-DashboardReady) {
+    & $DeployPath
+} else {
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
     if ($task) {
         Start-ScheduledTask -TaskName $TaskName
@@ -27,11 +30,16 @@ if (-not (Test-DashboardReady)) {
     }
 
     $ready = $false
-    for ($attempt = 0; $attempt -lt 30; $attempt++) {
+    for ($attempt = 0; $attempt -lt 180; $attempt++) {
         Start-Sleep -Milliseconds 500
         if (Test-DashboardReady) {
-            $ready = $true
-            break
+            try {
+                & $DeployPath -CheckOnly
+                $ready = $true
+                break
+            } catch {
+                continue
+            }
         }
     }
     if (-not $ready) {

@@ -238,6 +238,7 @@ CASE_READER_STATE: dict = {
     "failed_at": None,
     "predictions": {},
     "queue_signature": "",
+    "pending_queue": {},
 }
 _CASE_READER: CaseDomainReader | None = None
 _CASE_READER_INSTANCE_LOCK = threading.Lock()
@@ -578,22 +579,22 @@ def _yearly_weighted_loading(
         if "config" not in shared_resources:
             try:
                 shared_resources["config"] = (
-                    category_model.load_category_model(str(CATEGORY_MODEL_PATH)),
+                    {},
                     category_model.load_weight_map(str(WEIGHT_MAP_PATH)),
                 )
+                shared_resources["case_reader_predictions"] = _case_reader_only_predictions()
             except Exception as exc:
                 shared_resources["error"] = exc
                 raise
         model_bundle, (category_weights, technology_weights, default_weight) = shared_resources["config"]
         to_classify = [row for row in annual_rows if row["source_type"] != "hsd"]
-        category_overrides = _reviewed_category_overrides()
         classified = category_model.classify_and_weight_rows(
             to_classify,
             model_bundle=model_bundle,
             category_weights=category_weights,
             category_technology_weights=technology_weights,
             default_weight=default_weight,
-            category_overrides=category_overrides,
+            case_reader_predictions=shared_resources["case_reader_predictions"],
         )
         weighted_by_group: dict[str, float] = {}
         for row in annual_rows:
@@ -604,15 +605,11 @@ def _yearly_weighted_loading(
         for row in classified:
             key = row["group_name"].casefold()
             weighted_by_group[key] = weighted_by_group.get(key, 0.0) + float(row.get("issue_weight") or 0.0)
-        return {key: round(value, 2) for key, value in weighted_by_group.items()}, ""
+        pending = sum(row["category_method"] == "Case Reader pending" for row in classified)
+        note = f"{pending} issues await a mapped Case Reader decision and are excluded from weighted loading." if pending else ""
+        return {key: round(value, 2) for key, value in weighted_by_group.items()}, note
     except Exception as exc:
-        counts: dict[str, float] = {}
-        for row in annual_rows:
-            key = row["group_name"].casefold()
-            counts[key] = counts.get(key, 0.0) + 1.0
-        return {key: round(value, 2) for key, value in counts.items()}, (
-            f"Category weighting unavailable; showing annual issue counts ({type(exc).__name__})."
-        )
+        return {}, f"Case Reader weighting unavailable ({type(exc).__name__}); weighted loading is incomplete."
 
 
 def _yearly_bug_created_date_sql(available: set[str]):
@@ -769,6 +766,9 @@ def _load_yearly_issues(
     engineers = aggregate_yearly_records(records, "engineer", selected_year)
     oem_records = filter_oem_view_records(records)
     customers = aggregate_yearly_records(oem_records, "customer", selected_year)
+    annual_issues = yearly_weight_rows(records, "engineer", year=selected_year)
+    annual_queue = _case_reader_queue_for_weight_rows(annual_issues)
+    _start_case_reader_backfill(annual_queue)
     weighting_resources: dict[str, Any] = {}
     engineer_loading, engineer_note = _yearly_weighted_loading(
         records, "engineer", selected_year, weighting_resources
@@ -948,13 +948,13 @@ def _team_loading_case_reader_queue(base_queue: dict[str, dict], rows: list[dict
     for row in rows:
         engineer = str(row.get("name") or "").strip() or "Unassigned"
         for issue in row.get("issue_details") or []:
-            if str(issue.get("ips_case_number") or "").strip():
-                continue
+            case_number = str(issue.get("ips_case_number") or "").strip()
             jira_id = str(issue.get("jira_id") or "").strip()
-            if not jira_id:
+            issue_key = case_number or jira_id
+            if not issue_key or issue_key in queue or issue.get("source_type") == "hsd":
                 continue
-            queue[jira_id] = {
-                "ips_case_number": "",
+            queue[issue_key] = {
+                "ips_case_number": case_number,
                 "ips_title": str(issue.get("ips_title") or "").strip(),
                 "ips_url": "",
                 "ips_status": str(issue.get("issue_status") or "").strip(),
@@ -967,6 +967,17 @@ def _team_loading_case_reader_queue(base_queue: dict[str, dict], rows: list[dict
                 "ml_secondary_category": None,
             }
     return queue
+
+
+def _case_reader_queue_for_weight_rows(rows: list[dict]) -> dict[str, dict]:
+    issues = [{
+        "source_type": row.get("source_type"),
+        "ips_case_number": row.get("ips_case_number"),
+        "jira_id": row.get("jira_id"),
+        "ips_title": row.get("title"),
+        "technology": row.get("technology"),
+    } for row in rows]
+    return _team_loading_case_reader_queue({}, [{"issue_details": issues}])
 
 
 def _load_test_team_loading() -> dict:
@@ -990,10 +1001,7 @@ def _load_test_team_loading() -> dict:
         weighted_category_rows: list = []
         issue_details_by_reporter: dict = {}
         if breakdown:
-            try:
-                model_config = _team_loading_model_config()
-            except Exception:
-                model_config = None
+            model_config = ({}, category_model.load_weight_map(str(WEIGHT_MAP_PATH)))
             weighted_summary, weighted_category_rows, issue_details_by_reporter = _build_weighted_summary(
                 db,
                 table_name,
@@ -1001,7 +1009,7 @@ def _load_test_team_loading() -> dict:
                 model_path=str(ROOT / "models" / "issue_category_model.joblib"),
                 weight_map_path=str(WEIGHT_MAP_PATH),
                 model_config=model_config,
-                category_overrides=_team_loading_category_overrides(),
+                case_reader_predictions=_case_reader_only_predictions(),
             )
         category_order = _load_weight_category_display_order(str(WEIGHT_MAP_PATH))
         categories, rows = _build_combined_trial_table_data(
@@ -1021,7 +1029,7 @@ def _load_test_team_loading() -> dict:
         else:
             connection.close()
 
-    case_reader_queue = _team_loading_case_reader_queue(_cached_category_queue(), rows)
+    case_reader_queue = _team_loading_case_reader_queue({}, rows)
     _start_case_reader_backfill(case_reader_queue)
     _start_team_loading_jira_ownership(rows)
     return {
@@ -1029,6 +1037,7 @@ def _load_test_team_loading() -> dict:
         "categories": categories,
         "rows": _attach_team_loading_ownership(rows),
         "available": True,
+        "case_reader_enabled": _case_reader_enabled(),
         "selected_date": "latest",
         "source_table": table_name,
         "jira_base_url": Sherlock.Jira.server.rstrip("/"),
@@ -1249,6 +1258,22 @@ def _reviewed_category_overrides() -> dict[str, str]:
         if category:
             overrides[key] = category
     return overrides
+
+
+def _case_reader_only_predictions() -> dict[str, dict]:
+    predictions: dict[str, dict] = {}
+    for issue_key, prediction in _read_json(CASE_READER_CACHE_PATH).items():
+        if not isinstance(prediction, dict):
+            continue
+        if (prediction.get("model") != "microsoft-decision-1.1"
+                or prediction.get("prompt_version") != CASE_READER_PROMPT_VERSION
+            or prediction.get("refined") is not False):
+            continue
+        raw_key = str(issue_key or "").strip()
+        normalized_key = raw_key.lstrip("0") if raw_key.isdigit() else raw_key.upper()
+        if normalized_key:
+            predictions[normalized_key] = prediction
+    return predictions
 
 
 def _team_loading_category_overrides() -> dict[str, str]:
@@ -1604,7 +1629,7 @@ def _case_reader_category(domain: str, subcategory: str) -> str | None:
 
 
 def _case_reader_model_name() -> str:
-    return os.environ.get("CASE_READER_MODEL", "").strip() or "microsoft-decision-1.1"
+    return "microsoft-decision-1.1"
 
 
 def _case_reader_systemone_questions() -> dict[str, dict]:
@@ -1671,7 +1696,7 @@ def _case_reader_systemone_request(state: dict) -> dict:
 
 
 def _case_reader_extraction_model_name() -> str:
-    return os.environ.get("CASE_READER_EXTRACT_MODEL", "").strip() or category_model.llm_model_name()
+    return ""
 
 
 def _case_reader_extraction_enabled() -> bool:
@@ -1855,7 +1880,8 @@ def _hydrate_case_reader_cache(queue: dict[str, dict], queue_signature: str) -> 
         cached = cache.get(case_number) or {}
         if (
             cached.get("model") != model
-            or cached.get("extraction_model") != extraction_model
+            or (cached.get("extraction_model") != extraction_model
+                and not (extraction_model == "" and cached.get("refined") is False))
             or cached.get("prompt_version") != CASE_READER_PROMPT_VERSION
         ):
             return False
@@ -1871,6 +1897,8 @@ def _hydrate_case_reader_cache(queue: dict[str, dict], queue_signature: str) -> 
             "refined": bool(cached.get("refined")),
         }
     with CASE_READER_LOCK:
+        if CASE_READER_STATE["running"]:
+            return False
         CASE_READER_STATE.update(
             running=False,
             done=len(queue),
@@ -1905,6 +1933,9 @@ def _run_case_reader_backfill(queue: dict[str, dict]) -> None:
     extraction_model = _case_reader_extraction_model_name()
     cache = _read_json(CASE_READER_CACHE_PATH)
     comment_errors = []
+    missing_details = [key for key in queue if key.isdigit() and key not in CATEGORY_CACHE["details"]]
+    for offset in range(0, len(missing_details), 100):
+        CATEGORY_CACHE["details"].update(_fetch_ips_details(missing_details[offset:offset + 100]))
     try:
         ips_case_numbers = [key for key in queue if key.isdigit()]
         comments_by_case = _fetch_case_reader_comments(ips_case_numbers)
@@ -1946,7 +1977,8 @@ def _run_case_reader_backfill(queue: dict[str, dict]) -> None:
         if (
             cached.get("input_hash") == input_hash
             and cached.get("model") == model
-            and cached.get("extraction_model") == extraction_model
+            and (cached.get("extraction_model") == extraction_model
+                 or (extraction_model == "" and cached.get("refined") is False))
             and cached.get("prompt_version") == CASE_READER_PROMPT_VERSION
         ):
             active[case_number] = {
@@ -2039,11 +2071,17 @@ def _run_case_reader_backfill(queue: dict[str, dict]) -> None:
         with CASE_READER_LOCK:
             CASE_READER_STATE["running"] = False
             completed_cleanly = CASE_READER_STATE["failed"] == 0
+            CASE_READER_STATE["failed_at"] = None if completed_cleanly else datetime.now()
+            if not completed_cleanly:
+                CASE_READER_STATE["queue_signature"] = ""
+            pending_queue = CASE_READER_STATE.pop("pending_queue", {})
         _save_case_reader_cache(cache)
         if completed_cleanly:
             _save_case_reader_run_state()
         else:
             CASE_READER_RUN_STATE_PATH.unlink(missing_ok=True)
+        if pending_queue:
+            _start_case_reader_backfill(pending_queue)
 
 
 def _case_reader_queue_signature(queue: dict[str, dict]) -> str:
@@ -2075,6 +2113,8 @@ def _start_case_reader_backfill(queue: dict[str, dict], *, force: bool = False) 
     with CASE_READER_LOCK:
         failed_at = CASE_READER_STATE["failed_at"]
         if CASE_READER_STATE["running"]:
+            if CASE_READER_STATE["queue_signature"] != queue_signature:
+                CASE_READER_STATE.setdefault("pending_queue", {}).update(queue)
             return
         if not force and CASE_READER_STATE["queue_signature"] == queue_signature:
             return
