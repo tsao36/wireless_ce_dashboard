@@ -287,6 +287,10 @@
     .like-button:disabled { cursor:not-allowed; opacity:.55; }
     .prize-rank { color:var(--gold-deep); font-size:11px; font-weight:700; text-align:right; }
     .rarity-toolbar { display:flex; flex-wrap:wrap; gap:8px; margin:14px 0 8px; }
+    .grade-distribution { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 6px; }
+    .grade-distribution-item { display:inline-flex; align-items:center; gap:7px; min-height:38px; padding:7px 11px; border:1px solid var(--ink); border-radius:4px; background:#fff; color:var(--ink); font:800 13px var(--sans); }
+    .grade-distribution-item strong { display:grid; width:24px; height:24px; place-items:center; border-radius:3px; color:#fff; background:var(--red); font-size:14px; }
+    .grade-distribution-item span { color:var(--muted); }
     .filter-button { min-height:42px; padding:8px 14px; border:1px solid var(--ink); border-radius:4px; color:var(--ink); background:transparent; font:700 14px var(--sans); cursor:pointer; }
     .filter-button[aria-pressed="true"] { color:#fff; background:var(--red); border-color:var(--red); }
     .filter-button:disabled { cursor:not-allowed; opacity:.45; }
@@ -381,6 +385,13 @@
         <div><span class="eyebrow" style="color:var(--red)">The collection</span><h2 id="gallery-title">Find your lucky pick</h2></div>
         <span class="count" id="photo-count">Loading prizes...</span>
       </div>
+      <div class="grade-distribution" id="grade-distribution" aria-label="Prize grade distribution">
+        <div class="grade-distribution-item"><strong>A</strong><span>Loading...</span></div>
+        <div class="grade-distribution-item"><strong>B</strong><span>Loading...</span></div>
+        <div class="grade-distribution-item"><strong>C</strong><span>Loading...</span></div>
+        <div class="grade-distribution-item"><strong>D</strong><span>Loading...</span></div>
+        <div class="grade-distribution-item"><strong>E</strong><span>Loading...</span></div>
+      </div>
       <p>Estimated market rarity: A (hardest to find) to E (most common) within this collection.</p>
       <div class="rarity-toolbar" id="rarity-toolbar" aria-label="Filter prizes by rarity">
         <button class="filter-button" type="button" data-filter="All" aria-pressed="true">All</button>
@@ -450,6 +461,7 @@
     const photoCount = document.querySelector('#photo-count');
     const refreshButton = document.querySelector('#refresh-photos');
     const rarityToolbar = document.querySelector('#rarity-toolbar');
+    const gradeDistribution = document.querySelector('#grade-distribution');
     const swapDialog = document.querySelector('#swap-dialog');
     const swapSource = document.querySelector('#swap-source');
     const newRarity = document.querySelector('#new-rarity');
@@ -546,6 +558,7 @@
         if (rarity) counts[rarity] = (counts[rarity] || 0) + 1;
         return counts;
       }, {});
+      gradeDistribution.innerHTML = ['A', 'B', 'C', 'D', 'E'].map(tier => `<div class="grade-distribution-item"><strong>${tier}</strong><span>${rarityCounts[tier] || 0} items</span></div>`).join('');
       rarityToolbar.querySelectorAll('[data-filter]').forEach(button => {
         const tier = button.dataset.filter;
         button.setAttribute('aria-pressed', String(tier === activeRarityFilter));
