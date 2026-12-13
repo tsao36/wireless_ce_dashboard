@@ -260,10 +260,10 @@
       position: relative;
       display: grid;
       grid-template-columns: minmax(270px, 31%) minmax(0, 1fr);
-      grid-template-rows: 350px 270px;
+      grid-template-rows: auto auto;
       grid-template-areas: "portrait command" "portrait lower";
       gap: 0;
-      height: 620px;
+      min-height: 620px;
       margin: 14px 0 0;
       overflow: hidden;
       border: 4px solid #120805;
@@ -284,7 +284,7 @@
       box-shadow: 0 0 0 1px rgba(0,0,0,.72), inset 0 0 0 1px rgba(0,0,0,.72);
       pointer-events: none;
     }
-    .portrait-column { grid-area: portrait; position: relative; min-height: 620px; border-right: 2px solid var(--bronze); background: #160904; overflow: hidden; }
+    .portrait-column { grid-area: portrait; position: relative; align-self: start; min-height: 620px; border-right: 2px solid var(--bronze); background: #160904; overflow: hidden; }
     .portrait-column::before {
       display: none;
       content: "";
@@ -369,7 +369,7 @@
     .year-label, .year-value { color: #f2db9e; font: 800 15px "PMingLiU", serif; }
     .year-track { height: 18px; border-color: rgba(240,206,118,.33); background: #1c0905; }
     .year-fill { background: linear-gradient(90deg, #75301d, #d57d3c); }
-    .tasks-list { max-height: 150px; overflow: auto; scrollbar-color: var(--bronze) #170905; }
+    .tasks-list { overflow: visible; }
     .task-item { min-height: 50px; padding: 8px 12px; border-color: rgba(240,206,118,.15); }
     .task-mark { width: 28px; height: 28px; border-color: var(--bronze); color: #f4ce74; }
     .task-title { color: #f1dfb4; font-size: 12px; }
@@ -464,7 +464,7 @@
       </section>
     </main>
   </div>
-  <script src="engineer_headshots.js"></script>
+  <script src="engineer_headshots.js?v=2k-1"></script>
   <script>
     const API_BASE = window.location.protocol === 'file:' ? 'http://127.0.0.1:8010' : '';
     const namesToRoles = new Map([
@@ -530,7 +530,7 @@
     }
 
     function renderPortrait(name) {
-      const url = engineerHeadshotUrl(name);
+      const url = engineerHeadshotUrl(name, { highResolution: true });
       els.portrait.innerHTML = '';
       if (url) {
         const image = document.createElement('img');
@@ -621,7 +621,7 @@
       els.tasks.textContent = tasks.length.toLocaleString();
       els.tasksTag.textContent = `${tasks.length} 項任務`;
       els.tasksList.innerHTML = tasks.length
-        ? tasks.slice(0, 10).map((task, index) => `<li class="task-item"><span class="task-mark" aria-hidden="true"><span>${index + 1}</span></span><span class="task-title">${escapeText(task.title)}<small class="task-sheet">${escapeText(task.sheet)}</small></span><span class="task-status">${escapeText(task.status)}</span></li>`).join('')
+        ? tasks.map((task, index) => `<li class="task-item"><span class="task-mark" aria-hidden="true"><span>${index + 1}</span></span><span class="task-title">${escapeText(task.title)}<small class="task-sheet">${escapeText(task.sheet)}</small></span><span class="task-status">${escapeText(task.status)}</span></li>`).join('')
         : '<li class="empty-state">活動工作表中未找到受領任務。</li>';
       const history = yearly.map(item => {
         const member = item.engineers?.groups?.find(group => sameEngineer(group.name, displayName));

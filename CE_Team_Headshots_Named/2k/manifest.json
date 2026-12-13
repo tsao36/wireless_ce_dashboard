@@ -1,0 +1,561 @@
+{
+  "target_long_edge": 2048,
+  "model_source": "https://github.com/Saafke/FSRCNN_Tensorflow",
+  "note": "Neural detail is estimated, not recovered evidence. Originals are unchanged.",
+  "photos": [
+    {
+      "source": "Alex_Huang_Slide_46.png",
+      "source_sha256": "5efe44a429a2f25c14a3736a76aa2b0c0511da30d32879f4e29d08092882b32e",
+      "source_size": [
+        258,
+        258
+      ],
+      "output": "Alex_Huang_Slide_46.webp",
+      "output_size": [
+        2048,
+        2048
+      ],
+      "neural_scales": [
+        4,
+        2
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Angus_Cheng_Slide_46.png",
+      "source_sha256": "63445b02ae18be8d787dea577f26ec401c55fc926c8c2f7eab39b0a0701852c7",
+      "source_size": [
+        261,
+        262
+      ],
+      "output": "Angus_Cheng_Slide_46.webp",
+      "output_size": [
+        2040,
+        2048
+      ],
+      "neural_scales": [
+        4,
+        2
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Ariel_Fan_Slide_46.png",
+      "source_sha256": "f42484c039c95837308cff85ed599210b256037efc21459f956d0f0e89d33de0",
+      "source_size": [
+        1500,
+        1500
+      ],
+      "output": "Ariel_Fan_Slide_46.webp",
+      "output_size": [
+        2048,
+        2048
+      ],
+      "neural_scales": [
+        2
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Ben_Lai_Slide_46.png",
+      "source_sha256": "28b7c561d6ab24d28c7a183f790c0a5eb55e373b775415960ea4c5ce4f3a1832",
+      "source_size": [
+        243,
+        244
+      ],
+      "output": "Ben_Lai_Slide_46.webp",
+      "output_size": [
+        2040,
+        2048
+      ],
+      "neural_scales": [
+        4,
+        4
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Bingyue_Slide_45.png",
+      "source_sha256": "d665ce91e88eee6f96f60f6449d8637d8304da99bdc59bc4a5dc9a86558c5c59",
+      "source_size": [
+        689,
+        689
+      ],
+      "output": "Bingyue_Slide_45.webp",
+      "output_size": [
+        2048,
+        2048
+      ],
+      "neural_scales": [
+        4
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Brenton_Slide_44.png",
+      "source_sha256": "eb31804a5276505b554d8b7d6ee1480b4a6740a919530695c8655dd620ed5836",
+      "source_size": [
+        111,
+        112
+      ],
+      "output": "Brenton_Slide_44.webp",
+      "output_size": [
+        2030,
+        2048
+      ],
+      "neural_scales": [
+        4,
+        4,
+        2
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Charles_Chu_Slide_44.png",
+      "source_sha256": "04a910f012f642491728e04c3da7903f09fd323ccf4242724c66b899c9aa578d",
+      "source_size": [
+        116,
+        117
+      ],
+      "output": "Charles_Chu_Slide_44.webp",
+      "output_size": [
+        2030,
+        2048
+      ],
+      "neural_scales": [
+        4,
+        4,
+        2
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Dean_Chen_Slide_46.png",
+      "source_sha256": "05835c06f623e83dc6730814b508ac5c6b803bf69837890a305830d83733592b",
+      "source_size": [
+        120,
+        120
+      ],
+      "output": "Dean_Chen_Slide_46.webp",
+      "output_size": [
+        2048,
+        2048
+      ],
+      "neural_scales": [
+        4,
+        4,
+        2
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Ernie_Wu_Slide_46.png",
+      "source_sha256": "340c7508462b3f8d51e5d9daf482050ecbae857900f5dea85713dc73ef98ade9",
+      "source_size": [
+        234,
+        235
+      ],
+      "output": "Ernie_Wu_Slide_46.webp",
+      "output_size": [
+        2039,
+        2048
+      ],
+      "neural_scales": [
+        4,
+        4
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Frank_Lee_Slide_44.png",
+      "source_sha256": "e496564b3c4238522db361e0d5ccb7ae9fa2fde0e46696c209c8026547846950",
+      "source_size": [
+        126,
+        126
+      ],
+      "output": "Frank_Lee_Slide_44.webp",
+      "output_size": [
+        2048,
+        2048
+      ],
+      "neural_scales": [
+        4,
+        4,
+        2
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Frank_Yang_Slide_44.png",
+      "source_sha256": "604d598d42872fff00de27c9b2de9b1f5398fedfac86ee1837a5686a18c52d9c",
+      "source_size": [
+        113,
+        113
+      ],
+      "output": "Frank_Yang_Slide_44.webp",
+      "output_size": [
+        2048,
+        2048
+      ],
+      "neural_scales": [
+        4,
+        4,
+        2
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Hannah_Hung_Slide_46.png",
+      "source_sha256": "dc2381397e4f0938bc9b6daecf5b7f08aa2bf8342fb1ae4643ff4af35f78fd01",
+      "source_size": [
+        864,
+        864
+      ],
+      "output": "Hannah_Hung_Slide_46.webp",
+      "output_size": [
+        2048,
+        2048
+      ],
+      "neural_scales": [
+        4
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Henry_Su_Slide_44.png",
+      "source_sha256": "617d9696ca7777a93dc709068ad35d2d4069b49b992aaa749597cc72673c43e8",
+      "source_size": [
+        454,
+        454
+      ],
+      "output": "Henry_Su_Slide_44.webp",
+      "output_size": [
+        2048,
+        2048
+      ],
+      "neural_scales": [
+        4,
+        2
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Jack_Lee_Slide_44.png",
+      "source_sha256": "a1330cf1df2b30f3f6f46fdd98893d4a6a56a89a43bc3be9f83f33176efd14b3",
+      "source_size": [
+        119,
+        120
+      ],
+      "output": "Jack_Lee_Slide_44.webp",
+      "output_size": [
+        2031,
+        2048
+      ],
+      "neural_scales": [
+        4,
+        4,
+        2
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "jonathan.jpg",
+      "source_sha256": "576cfc4a9d083e69a442fa42392831c678d1b63e5d9022a72e2ceba5c1ed8489",
+      "source_size": [
+        1440,
+        1800
+      ],
+      "output": "jonathan.webp",
+      "output_size": [
+        1638,
+        2048
+      ],
+      "neural_scales": [
+        2
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Kevin_Chuang_Slide_46.png",
+      "source_sha256": "413d214a0805c88311def318840389e21e81557273fe5feb8867ba442fc7635c",
+      "source_size": [
+        399,
+        400
+      ],
+      "output": "Kevin_Chuang_Slide_46.webp",
+      "output_size": [
+        2043,
+        2048
+      ],
+      "neural_scales": [
+        4,
+        2
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "KJ_Slide_44.png",
+      "source_sha256": "4ee78cf6b7e2ca6416f621d0040544f8286e03bcba7e73ef7f23ddb22f00160b",
+      "source_size": [
+        150,
+        150
+      ],
+      "output": "KJ_Slide_44.webp",
+      "output_size": [
+        2048,
+        2048
+      ],
+      "neural_scales": [
+        4,
+        4
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Lydia_Chien_Slide_44.png",
+      "source_sha256": "d160477377d1fd2ad67433c20d84458ad39ad83389bf2930c473b6f47f165a88",
+      "source_size": [
+        196,
+        196
+      ],
+      "output": "Lydia_Chien_Slide_44.webp",
+      "output_size": [
+        2048,
+        2048
+      ],
+      "neural_scales": [
+        4,
+        4
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Margo_Lai_Slide_46.png",
+      "source_sha256": "4f3d542a682f2c72193f82b2b23a18b3b80e86e57c6ba6772ee4b61560bd2328",
+      "source_size": [
+        686,
+        686
+      ],
+      "output": "Margo_Lai_Slide_46.webp",
+      "output_size": [
+        2048,
+        2048
+      ],
+      "neural_scales": [
+        4
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Matt_Chen_Slide_45.png",
+      "source_sha256": "c6450ae340f65d13844d8d35c89ebe808e40970c1f6b2377649ef6f2c0d6ab45",
+      "source_size": [
+        224,
+        225
+      ],
+      "output": "Matt_Chen_Slide_45.webp",
+      "output_size": [
+        2039,
+        2048
+      ],
+      "neural_scales": [
+        4,
+        4
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Minjie_Wang_Slide_46.png",
+      "source_sha256": "c6a13582fa56075c3d590b8013bdf81bc29c8e7ec4f850df244c3ff97450c8a0",
+      "source_size": [
+        1279,
+        1280
+      ],
+      "output": "Minjie_Wang_Slide_46.webp",
+      "output_size": [
+        2046,
+        2048
+      ],
+      "neural_scales": [
+        2
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Robin_Shen_Slide_46.png",
+      "source_sha256": "bcb3fc51036ca8f4324ba0f140110f450954dfc33f4b4557c8b3bb31a6a473de",
+      "source_size": [
+        2473,
+        2470
+      ],
+      "output": "Robin_Shen_Slide_46.webp",
+      "output_size": [
+        2048,
+        2046
+      ],
+      "neural_scales": [],
+      "method": "Lanczos downsample (source already >= 2K)"
+    },
+    {
+      "source": "Sam 1.jpg",
+      "source_sha256": "83d1f3e13c4d731a86584d84e3234b67dd4429dbd8ad78e30dfc64ee0c4b6cf1",
+      "source_size": [
+        232,
+        288
+      ],
+      "output": "Sam 1.webp",
+      "output_size": [
+        1650,
+        2048
+      ],
+      "neural_scales": [
+        4,
+        2
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Steve_Wu_Slide_46.png",
+      "source_sha256": "6718df8b56cbe62fc8b0f8fb44c7a4548195264356fd7d7d8380ee8ac3811315",
+      "source_size": [
+        82,
+        83
+      ],
+      "output": "Steve_Wu_Slide_46.webp",
+      "output_size": [
+        2023,
+        2048
+      ],
+      "neural_scales": [
+        4,
+        4,
+        2
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Steven_Chen_Slide_45.png",
+      "source_sha256": "e91bc91c1587fb5efe29f1b6d9d3f4307f25ee0291f57fc7b4bfb8fc996de7de",
+      "source_size": [
+        1052,
+        1053
+      ],
+      "output": "Steven_Chen_Slide_45.webp",
+      "output_size": [
+        2046,
+        2048
+      ],
+      "neural_scales": [
+        2
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Timdaway_Slide_44.png",
+      "source_sha256": "787d4cded7dc7220a791c9172bb0d8d0bd9802e2cf059caa9b348e5ec92099ef",
+      "source_size": [
+        118,
+        118
+      ],
+      "output": "Timdaway_Slide_44.webp",
+      "output_size": [
+        2048,
+        2048
+      ],
+      "neural_scales": [
+        4,
+        4,
+        2
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Tony_Yeh_Slide_46.png",
+      "source_sha256": "40ef588996d01da3e2c02e2a9f8e247dcbb908487d39abb0893cace7fc48f425",
+      "source_size": [
+        365,
+        365
+      ],
+      "output": "Tony_Yeh_Slide_46.webp",
+      "output_size": [
+        2048,
+        2048
+      ],
+      "neural_scales": [
+        4,
+        2
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Wesley_Kuo_Slide_45.png",
+      "source_sha256": "71ed4cbf1ff2a72b1e310f0b85221ea042e101f188d61f950f719db3c187e82b",
+      "source_size": [
+        221,
+        221
+      ],
+      "output": "Wesley_Kuo_Slide_45.webp",
+      "output_size": [
+        2048,
+        2048
+      ],
+      "neural_scales": [
+        4,
+        4
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Yu-Wei_Chen_Slide_45.png",
+      "source_sha256": "774c6ad0fbcbfdf7bd5d3f92b75b16a76382754c912d4fdff271e99ca17bf22f",
+      "source_size": [
+        633,
+        634
+      ],
+      "output": "Yu-Wei_Chen_Slide_45.webp",
+      "output_size": [
+        2045,
+        2048
+      ],
+      "neural_scales": [
+        4
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Zhiqiang_Cai_Slide_44.png",
+      "source_sha256": "25b07c8bb6f4f6cf71dfeb40ed2a8505b387f4eb1b7a8b82cc0b132e091bb2aa",
+      "source_size": [
+        135,
+        135
+      ],
+      "output": "Zhiqiang_Cai_Slide_44.webp",
+      "output_size": [
+        2048,
+        2048
+      ],
+      "neural_scales": [
+        4,
+        4
+      ],
+      "method": "FSRCNN"
+    },
+    {
+      "source": "Zou_Juan_Slide_45.png",
+      "source_sha256": "205eeee3bca3386c06b355a6f932f0beae2f617e61bcdbee6cbf20370644b0f2",
+      "source_size": [
+        1773,
+        1770
+      ],
+      "output": "Zou_Juan_Slide_45.webp",
+      "output_size": [
+        2048,
+        2045
+      ],
+      "neural_scales": [
+        2
+      ],
+      "method": "FSRCNN"
+    }
+  ]
+}

@@ -66,9 +66,12 @@
     })[char]);
   }
 
-  window.engineerHeadshotUrl = function (name) {
+  window.engineerHeadshotUrl = function (name, { highResolution = false } = {}) {
     const filename = headshots[normalizeName(name)];
-    return filename ? `${HEADSHOT_DIRECTORY}${filename}` : '';
+    if (!filename) return '';
+    return highResolution
+      ? `${HEADSHOT_DIRECTORY}2k/${filename.replace(/\.[^.]+$/, '.webp')}`
+      : `${HEADSHOT_DIRECTORY}${filename}`;
   };
 
   window.engineerIdentityHtml = function (name) {
