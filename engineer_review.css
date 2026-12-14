@@ -1,0 +1,97 @@
+.war-record { grid-template-columns: 180px minmax(0, 1fr); grid-template-areas: "portrait command" "lower lower" "workspace workspace"; min-height: 0; overflow: visible; }
+.portrait-column { min-height: 0; margin: 24px 0 0 24px; border: 0; }
+.portrait-stage { min-height: 0; height: 156px; background: transparent; }
+.portrait-stage::before, .portrait-stage::after, .identity-title, .combat-banner { display: none; }
+.portrait { height: 156px; object-fit: contain; object-position: center; background: transparent; }
+.portrait-fallback { width: 156px; height: 156px; font-size: 40px; }
+.command-column { display: block; padding: 24px 28px 0; }
+.profile-heading { margin-bottom: 16px; }
+.profile-heading .profile-name { font-size: 30px; letter-spacing: 0; line-height: 1.15; }
+.profile-heading .profile-role { margin-top: 6px; }
+.field-ledger { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; }
+.field-ledger li { min-height: 34px; }
+.field-ledger li:last-child { grid-column: 1 / -1; }
+.field-ledger span { overflow-wrap: anywhere; }
+.lower-command { display: block; padding: 20px 24px 0; }
+.hero-stat span, .panel-tag { letter-spacing: 0; }
+.dossier-grid { display: block; }
+.history-panel { margin: 0; }
+.year-bars { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#legacy-tasks { display: none; }
+.review-workspace { grid-area: workspace; min-width: 0; padding: 24px; font-family: "Microsoft JhengHei", "Segoe UI", sans-serif; font-size: 13px; }
+.review-workspace button, .review-dialog button { min-height: 34px; padding: 6px 12px; border: 1px solid #bd8736; border-radius: 3px; background: #26130d; color: #fff1cf; font: inherit; cursor: pointer; }
+.review-workspace button:hover, .review-dialog button:hover { background: #60321d; }
+.review-workspace button:disabled, .review-dialog button:disabled { opacity: .5; cursor: default; }
+.review-workspace input, .review-workspace select, .review-workspace textarea, .review-dialog input, .review-dialog select, .review-dialog textarea {
+  width: 100%; min-width: 0; min-height: 36px; border: 1px solid #8e6e42; border-radius: 3px; padding: 7px 9px; color: #fff5dc; background: #1d100d; font: inherit; letter-spacing: 0;
+}
+.review-workspace input[type=checkbox], .review-dialog input[type=checkbox] { width: 18px; min-height: 18px; flex: 0 0 18px; accent-color: #b9d990; }
+.review-workspace input[type=date], .review-dialog input[type=date] { color-scheme: dark; }
+.review-workspace :focus-visible, .review-dialog :focus-visible { outline: 2px solid #f0ce76; outline-offset: 3px; }
+.review-toolbar, .review-section-head, .review-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.review-actions { justify-content: flex-start; }
+.review-toolbar { padding: 0 0 16px; }
+.review-message { margin: 0; min-height: 22px; color: #b9d990; overflow-wrap: anywhere; }
+.review-message.error { color: #ffb6a6; }
+.review-tabs { display: flex; flex-wrap: wrap; gap: 0; border-bottom: 1px solid #8e6e42; margin-bottom: 22px; }
+.review-tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: transparent; padding: 10px 16px; }
+.review-tabs button[aria-selected=true] { border-bottom-color: #f0ce76; color: #ffe5a0; }
+.review-section-head { margin: 0 0 16px; }
+.review-section-head h2 { margin: 0; color: #f0ce76; font-size: 18px; }
+.review-filters { display: grid; grid-template-columns: minmax(160px, 1fr) 150px; gap: 12px; margin-bottom: 14px; }
+.review-table-wrap { width: 100%; overflow-x: auto; }
+.review-table { width: 100%; border-collapse: collapse; text-align: left; }
+.review-table th, .review-table td { padding: 12px 10px; border-bottom: 1px solid rgba(240,206,118,.2); vertical-align: top; }
+.review-table th { font-size: 11px; color: #d3b87c; white-space: nowrap; }
+.review-table .task-open { display: block; border: 0; padding: 0; min-height: 24px; background: transparent; color: #fff1cf; text-align: left; font-weight: 700; }
+.review-table td:first-child { min-width: 200px; max-width: 400px; }
+.review-table td:nth-child(2) { min-width: 130px; }
+.review-table small, .review-muted { display: block; margin-top: 4px; color: #c1ae89; line-height: 1.5; }
+.review-table .overdue { color: #ffb6a6; }
+.review-table progress { width: 90px; height: 8px; accent-color: #b9d990; }
+.review-empty { padding: 24px 0; color: #c1ae89; }
+.review-issue-list { display: grid; gap: 0; }
+.review-issue { padding: 12px 0; border-bottom: 1px solid rgba(240,206,118,.2); overflow-wrap: anywhere; }
+.review-issue summary { cursor: pointer; font-weight: 700; }
+.review-issue dl { display: grid; grid-template-columns: 140px minmax(0,1fr); gap: 8px 16px; }
+.review-issue dt { color: #c1ae89; }
+.review-issue dd { margin: 0; white-space: pre-wrap; }
+.review-workspace a, .review-dialog a { color: #b9d990; overflow-wrap: anywhere; }
+.review-goal { padding: 16px 0; border-top: 1px solid rgba(240,206,118,.3); }
+.review-goal h3 { margin: 0 0 8px; font-size: 16px; }
+.review-form-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.review-form-grid label, .review-dialog label { display: grid; gap: 6px; color: #e2c98e; }
+.review-form-grid .wide { grid-column: 1 / -1; }
+.review-workspace textarea, .review-dialog textarea { min-height: 80px; resize: vertical; }
+.review-workspace select[multiple] { min-height: 130px; }
+.review-history { padding: 14px 0; border-bottom: 1px solid rgba(240,206,118,.25); }
+.review-history summary { cursor: pointer; color: #f0ce76; }
+.review-history p { line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.review-dialog { width: min(760px,calc(100% - 24px)); max-height: 90vh; padding: 24px; overflow-y: auto; border: 1px solid #bd8736; border-radius: 4px; color: #efe0b5; background: #26130d; font: 13px "Microsoft JhengHei", "Segoe UI", sans-serif; }
+.review-dialog::backdrop { background: rgba(0,0,0,.7); }
+.review-dialog h2 { margin: 0; font-size: 20px; }
+.review-dialog .review-section-head { position: sticky; top: -24px; z-index: 1; background: #26130d; padding: 12px 0; }
+.review-dialog fieldset { margin: 16px 0; padding: 12px; border: 1px solid #8e6e42; }
+.review-milestone { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; }
+.review-milestone input[type=text] { flex: 1; }
+.review-snapshot { max-height: 300px; overflow: auto; }
+@media(max-width: 760px) {
+  .war-record { grid-template-columns: 128px minmax(0,1fr); }
+  .portrait-column { margin: 20px 0 0 16px; }
+  .portrait-stage, .portrait { height: 112px; }
+  .command-column { padding: 20px 16px 0; }
+  .profile-heading .profile-name { font-size: 24px; }
+  .field-ledger { grid-template-columns: 1fr; }
+  .lower-command { padding: 20px 16px 0; }
+  .review-workspace { padding: 20px 16px; }
+  .year-bars, .review-form-grid { grid-template-columns: 1fr; }
+  .review-form-grid .wide { grid-column: auto; }
+  .review-issue dl { grid-template-columns: 100px minmax(0,1fr); }
+}
+@media(max-width: 680px) {
+  .war-record { display: grid; }
+  .portrait-column { border: 0; min-height: 0; }
+  .command-column { padding-top: 20px; }
+  .review-filters { grid-template-columns: 1fr; }
+  .review-tabs button { padding: 10px; }
+}

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Loading Review | Wireless CE</title>
+  <style>
+    :root { color-scheme: light; --ink: #202c32; --muted: #596a70; --line: #dce4e2; --accent: #a8201a; --green: #176a55; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #f4f7f6; color: var(--ink); font-family: "Segoe UI", "Microsoft JhengHei", sans-serif; font-size: 15px; line-height: 1.5; }
+    header { background: #fff; border-bottom: 1px solid var(--line); }
+    .header-inner { max-width: 720px; margin: auto; padding: 18px 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 700; }
+    .brand-mark { width: 9px; height: 26px; background: var(--accent); }
+    .demo { color: #80621b; font-size: 12px; font-weight: 600; }
+    main { max-width: 720px; margin: auto; padding: 38px 24px 64px; }
+    .eyebrow { color: var(--green); font-size: 12px; font-weight: 700; text-transform: uppercase; }
+    h1 { margin: 8px 0 6px; font-size: 28px; line-height: 1.2; }
+    .intro { margin: 0; color: var(--muted); }
+    .issue { margin: 26px 0 30px; border-top: 2px solid #263d3b; border-bottom: 1px solid var(--line); padding: 18px 0; }
+    .issue-header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .issue-id { font-size: 13px; font-weight: 700; color: var(--green); }
+    .issue-label { font-size: 12px; color: var(--muted); }
+    .issue-title { margin: 8px 0 14px; font-size: 17px; font-weight: 700; }
+    .flag { margin: 0; padding-left: 12px; border-left: 3px solid #dfa83b; color: #4a5555; font-size: 14px; }
+    .flag strong { color: var(--ink); }
+    fieldset { margin: 0; padding: 0; border: 0; }
+    legend { margin-bottom: 12px; padding: 0; font-size: 17px; font-weight: 700; }
+    .options { border-top: 1px solid var(--line); }
+    .option { display: flex; align-items: center; gap: 12px; min-height: 49px; padding: 10px 8px; border-bottom: 1px solid var(--line); cursor: pointer; }
+    .option:hover, .option:has(input:checked) { background: #e8f2ef; }
+    input[type="radio"] { width: 17px; height: 17px; margin: 0; accent-color: var(--green); flex: 0 0 auto; }
+    .option span { display: block; }
+    .zh { color: var(--muted); font-size: 13px; }
+    .comment-label { display: block; margin: 22px 0 7px; font-weight: 600; }
+    .optional { color: var(--muted); font-weight: 400; }
+    textarea { display: block; width: 100%; min-height: 72px; resize: vertical; padding: 10px 12px; border: 1px solid #bdcbc6; border-radius: 4px; background: white; color: var(--ink); font: inherit; }
+    textarea:focus-visible, input:focus-visible, button:focus-visible { outline: 3px solid #92cbbb; outline-offset: 2px; }
+    .actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 22px; }
+    button { border: 0; border-radius: 4px; background: var(--green); color: white; padding: 11px 20px; font: inherit; font-weight: 700; cursor: pointer; }
+    button:hover { background: #105341; }
+    .benefit { margin: 0; color: var(--muted); font-size: 13px; }
+    .success { padding: 28px 0; border-top: 2px solid var(--green); }
+    .success h2 { margin: 0 0 8px; font-size: 22px; }
+    .success p { margin: 0 0 16px; color: var(--muted); }
+    .success button { background: transparent; padding: 0; color: var(--green); text-decoration: underline; }
+    [hidden] { display: none !important; }
+    @media (max-width: 480px) { main { padding: 28px 18px 48px; } .header-inner { padding: 15px 18px; } h1 { font-size: 25px; } .option { align-items: flex-start; } input[type="radio"] { margin-top: 3px; } }
+  </style>
+</head>
+<body>
+  <header><div class="header-inner"><div class="brand"><span class="brand-mark" aria-hidden="true"></span>WIRELESS CE <span class="issue-label">/ Loading quality</span></div><span class="demo">Prototype / 示範</span></div></header>
+  <main>
+    <div class="eyebrow">Issue review / 問題確認</div>
+    <h1>Help us understand this issue.</h1>
+    <p class="intro">Your feedback helps improve loading accuracy and reduce unnecessary alerts.<br>您的回覆有助於提升 loading 準確性並減少不必要的通知。</p>
+    <section class="issue" aria-label="Example issue">
+      <div class="issue-header"><span class="issue-id">IPS 1035972 &nbsp; / &nbsp; WIFI-123456</span><span class="issue-label">Example issue / 範例問題</span></div>
+      <p class="issue-title">[Lenovo][BE211] Wi-Fi connection review</p>
+      <p class="flag"><strong>Why flagged / 通知原因</strong><br>Issue has been active for more than 30 days. / 問題已開啟超過 30 天。</p>
+    </section>
+    <form id="feedback">
+      <fieldset>
+        <legend>What is the current situation? / 問題目前的情況為何？</legend>
+        <div class="options">
+          <label class="option"><input type="radio" name="reason" value="active" required><span>Actively progressing <span class="zh">正在積極處理中</span></span></label>
+          <label class="option"><input type="radio" name="reason" value="waiting"><span>Waiting on another party <span class="zh">等待其他人員或團隊回覆</span></span></label>
+          <label class="option"><input type="radio" name="reason" value="blocked"><span>Blocked; help needed <span class="zh">遇到阻礙，需要協助</span></span></label>
+          <label class="option"><input type="radio" name="reason" value="no_active_work"><span>No longer needs my active work <span class="zh">不再需要我持續處理</span></span></label>
+          <label class="option"><input type="radio" name="reason" value="ownership"><span>Wrong owner or unsure <span class="zh">負責人有誤或不確定</span></span></label>
+        </div>
+      </fieldset>
+      <label class="comment-label" for="comment">Additional details / 補充說明 <span class="optional">(optional / 選填)</span></label>
+      <textarea id="comment" name="comment" maxlength="1000" placeholder="Anything else we should know? / 其他補充"></textarea>
+      <div class="actions"><button type="submit">Submit response / 送出回覆</button><p class="benefit">Prototype only. No response is saved.<br>此為示範，不會儲存回覆。</p></div>
+    </form>
+    <section id="success" class="success" role="status" hidden>
+      <h2>Thank you. / 謝謝您的回覆。</h2>
+      <p>Your feedback helps improve future alerts. This prototype did not save or send a response.<br>您的意見有助於改善未來通知。此示範未儲存或送出回覆。</p>
+      <p id="follow-up"></p>
+      <button type="button" id="again">Try another response / 再試一次</button>
+    </section>
+  </main>
+  <script>
+    const form = document.getElementById('feedback');
+    const success = document.getElementById('success');
+    const followUps = {
+      active: 'Suggested follow-up: Review progress at the next normal checkpoint. / 建議後續行動：於下次例行檢查時確認進度。',
+      waiting: 'Suggested follow-up: Track the dependency and follow up with the other party. / 建議後續行動：追蹤相依事項並向相關人員確認。',
+      blocked: 'Suggested follow-up: Assign an escalation owner and review the blocker. / 建議後續行動：指派協助負責人並檢視阻礙。',
+      no_active_work: 'Suggested follow-up: Verify status and ownership; correct loading if appropriate. / 建議後續行動：確認狀態與負責人，必要時修正 loading。',
+      ownership: 'Suggested follow-up: Clarify who owns the issue. / 建議後續行動：釐清問題負責人。'
+    };
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      document.getElementById('follow-up').textContent = followUps[new FormData(form).get('reason')];
+      form.hidden = true;
+      success.hidden = false;
+      document.getElementById('again').focus();
+    });
+    document.getElementById('again').addEventListener('click', () => {
+      form.reset();
+      success.hidden = true;
+      form.hidden = false;
+      form.querySelector('input').focus();
+    });
+  </script>
+</body>
+</html>

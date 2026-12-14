@@ -555,7 +555,7 @@
         : '<div class="gallery-empty">No photos have been uploaded yet. This gallery will refresh automatically when the first prize photo is added.</div>';
       const rarityCounts = imageUrls.reduce((counts, _, index) => {
         const rarity = rarityAt(index);
-        if (rarity) counts[rarity] = (counts[rarity] || 0) + 1;
+        if (rarity && !soldOutByIndex[index + 1]) counts[rarity] = (counts[rarity] || 0) + 1;
         return counts;
       }, {});
       gradeDistribution.innerHTML = ['A', 'B', 'C', 'D', 'E'].map(tier => `<div class="grade-distribution-item"><strong>${tier}</strong><span>${rarityCounts[tier] || 0} items</span></div>`).join('');

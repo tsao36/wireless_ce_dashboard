@@ -1282,10 +1282,11 @@ def classify_and_weight_rows(
     default_weight: float,
     category_overrides: Dict[str, str] | None = None,
     case_reader_predictions: Dict[str, Dict[str, Any]] | None = None,
+    use_llm: bool = True,
 ) -> List[Dict[str, Any]]:
     source_rows = list(rows)
     batch_predictions = None
-    if case_reader_predictions is None and model_bundle.get("feature_mode") == "dual_structured_v2" and _PREDICT_BACKEND == "ml":
+    if case_reader_predictions is None and model_bundle.get("feature_mode") == "dual_structured_v2" and (not use_llm or _PREDICT_BACKEND == "ml"):
         batch_predictions = _batch_dual_feature_predictions(source_rows, model_bundle)
 
     output: List[Dict[str, Any]] = []
@@ -1312,6 +1313,7 @@ def classify_and_weight_rows(
                 technology=tech,
                 description=description,
                 decision=decision,
+                use_llm=use_llm,
             )
         else:
             category, confidence = batch_predictions[position]

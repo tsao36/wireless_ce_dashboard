@@ -22,6 +22,7 @@ from typing import Any
 from dotenv import load_dotenv
 
 from send_notification import build_notification_message
+from loading_feedback import create_invitation
 from smtp_mailer import load_smtp_settings, require_sending_settings, send_messages
 
 ROOT = Path(__file__).resolve().parent
@@ -153,7 +154,7 @@ def audit_snapshot(
             continue
         owner = _text(row.get("name")) or "(missing owner)"
         raw_issues = row.get("issue_details")
-        issues = raw_issues if isinstance(raw_issues, list) else []
+        issues = [issue for issue in raw_issues if not isinstance(issue, dict) or not issue.get("is_stale")] if isinstance(raw_issues, list) else []
         if not owner.strip("()") or not issues:
             continue
         issue_count += len(issues)
@@ -221,6 +222,10 @@ def audit_snapshot(
                 ("jira", _text(issue.get("jira_id"))),
                 ("hsd", _text(issue.get("hsd_id"))),
             ]
+            hsd_ids = issue.get("hsd_ids")
+            if isinstance(hsd_ids, list):
+                identifiers.extend(("hsd", value) for value in dict.fromkeys(_text(item) for item in hsd_ids)
+                                   if value and ("hsd", value) not in identifiers)
             ips_case_number = identifiers[0][1]
             ips_url = _text(issue.get("ips_url"))
             if ips_case_number and not re.match(r"^https://[^/]+", ips_url, re.IGNORECASE):
@@ -661,15 +666,37 @@ def _email_report(report: dict[str, Any], recipients: list[str], *, supervisor: 
         identifiers = _email_identifiers(primary)
         primary_id = next((value for value in identifiers if value.startswith("IPS ")), identifiers[0])
         jira_id = next((value for value in identifiers if value.startswith("Jira ")), "")
+        if jira_id == primary_id:
+            jira_id = ""
         english_reasons = list(dict.fromkeys(
             _text(finding.get("message")) or "This loading item requires review."
             for finding in issue_findings
         ))
         chinese_reasons = list(dict.fromkeys(_finding_chinese_details(finding)[0] for finding in issue_findings))
         _problem, chinese_impact, chinese_action = _finding_chinese_details(primary)
+        action = f"Open the issue, confirm the actual problem and status, then verify category and weight. / {chinese_action}"
+        if any(finding.get("code") == "old_active_issue" for finding in issue_findings):
+            action = (
+                "Respond with the current situation: actively progressing, waiting on another party, blocked/help needed, "
+                "no longer needs active work, or wrong owner/unsure. Your response stays pending management review; it does not close the issue. "
+                "/ 請回覆目前情況：積極處理、等待回覆、需要協助、不需持續處理，或負責人有誤。回覆仍需管理者追蹤，不會自動結案。"
+            )
+        if any(finding.get("code") == "duplicate_issue_title" for finding in issue_findings):
+            action += (
+                " Compare the source records and confirm whether they represent the same work; "
+                "if information is incorrect, update the appropriate source record or request its correction. "
+                "/ 請比較來源紀錄，確認是否為相同工作；若資料有誤，請更新來源紀錄或請相關負責人修正。"
+            )
+        if any(finding.get("code") == "issue_count_mismatch" for finding in issue_findings):
+            action = (
+                "Reconcile the issue details with the active counts and investigate the source data or dashboard calculation. "
+                "/ 請核對問題明細與有效數量，並檢查來源資料或儀表板計算。"
+            )
         review = issue["reviews"][0] if issue["reviews"] else {}
         confidence = review.get("confidence")
         confidence_text = f"{float(confidence):.0%}" if isinstance(confidence, (int, float)) else _text(confidence)
+        feedback_token = create_invitation(issue_findings, _text(report.get("snapshot_generated_at")))
+        feedback_url = f"{dashboard_url.rstrip('/')}/loading_feedback.html#{feedback_token}" if feedback_token else ""
         issues.append({
             "id": primary_id,
             "jira_id": jira_id,
@@ -683,7 +710,7 @@ def _email_report(report: dict[str, Any], recipients: list[str], *, supervisor: 
             },
             "impact_action": {
                 "impact": f"Category, count, or weight may be inaccurate. / {chinese_impact}",
-                "action": f"Open the issue, confirm the actual problem and status, then verify category and weight. / {chinese_action}",
+                "action": action,
             },
             "ai_review": {
                 "confidence": confidence_text,
@@ -692,6 +719,7 @@ def _email_report(report: dict[str, Any], recipients: list[str], *, supervisor: 
             "links": {
                 "source_issue": _text(primary.get("source_url")),
                 "dashboard": dashboard_url,
+                "feedback": feedback_url,
             },
         })
 
@@ -716,8 +744,15 @@ def _send_anomaly_emails(report: dict[str, Any], recipient_override: str = "") -
     if recipient_override:
         _email_report(report, [recipient_override], supervisor=supervisor)
         return
+    count_mismatches = [finding for finding in report.get("findings", []) if finding.get("code") == "issue_count_mismatch"]
+    for finding in count_mismatches:
+        _email_report({**report, "findings": [finding], "ai_review": []}, ["jonathan.tsao@intel.com"])
+    engineer_report = {
+        **report,
+        "findings": [finding for finding in report.get("findings", []) if finding.get("code") != "issue_count_mismatch"],
+    }
     email_map = _load_reporter_email_map()
-    for owner, owner_report in _owner_reports(report):
+    for owner, owner_report in _owner_reports(engineer_report):
         engineer = email_map.get(owner.casefold())
         recipients = [engineer] if engineer else []
         if supervisor.casefold() not in {address.casefold() for address in recipients}:

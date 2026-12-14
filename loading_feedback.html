@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Issue Response | Wireless CE</title>
+  <style>
+    :root { color-scheme: light; font-family: "Segoe UI", "Microsoft JhengHei", sans-serif; color: #202c32; background: #f4f7f6; }
+    * { box-sizing: border-box; }
+    body { margin: 0; line-height: 1.5; }
+    header { background: white; border-bottom: 1px solid #dce4e2; padding: 18px 24px; font-size: 14px; font-weight: 700; }
+    main { max-width: 680px; padding: 28px 20px 48px; margin: auto; }
+    h1 { font-size: 26px; margin: 0 0 10px; }
+    h2, legend { font-size: 17px; font-weight: 700; }
+    #context { border-top: 2px solid #176a55; border-bottom: 1px solid #dce4e2; margin: 24px 0; padding: 16px 0; overflow-wrap: anywhere; }
+    #context p { margin: 8px 0; }
+    fieldset { border: 0; padding: 0; margin: 0; }
+    label.choice { display: flex; gap: 12px; align-items: flex-start; padding: 12px 8px; border-bottom: 1px solid #dce4e2; cursor: pointer; }
+    label.choice:has(input:checked) { background: #e8f2ef; }
+    input { accent-color: #176a55; margin: 5px 0 0; flex-shrink: 0; }
+    textarea { width: 100%; padding: 10px; font: inherit; border: 1px solid #bdcbc6; border-radius: 4px; min-height: 72px; }
+    .comment { display: block; margin: 20px 0 8px; }
+    button { font: inherit; font-weight: 700; color: white; background: #176a55; border: 0; border-radius: 4px; padding: 12px 20px; margin-top: 18px; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; }
+    :focus-visible { outline: 3px solid #92cbbb; outline-offset: 3px; }
+    .muted { color: #596a70; font-size: 14px; }
+    #error { color: #a8201a; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>WIRELESS CE / Loading quality</header>
+  <main>
+    <h1>Issue response / 問題回覆</h1>
+    <p class="muted">Your feedback helps improve loading accuracy and directs follow-up support.<br>您的回覆有助於提升 loading 準確性並安排後續協助。</p>
+    <p id="status" role="status">Loading issue / 載入問題中...</p>
+    <p id="error" role="alert" hidden></p>
+    <section id="context" hidden></section>
+    <form id="feedback" hidden>
+      <fieldset><legend id="question">What is the current situation? / 問題目前的情況為何？</legend><div id="choices"></div></fieldset>
+      <label class="comment" for="comment">Additional details / 補充說明 (optional / 選填)</label>
+      <textarea id="comment" maxlength="1000"></textarea>
+      <button type="submit">Submit response / 送出回覆</button>
+    </form>
+    <section id="success" role="status" hidden><h2>Response saved / 回覆已儲存</h2><p id="action"></p><p class="muted">Pending management review. This does not close the issue or change its loading.<br>待管理者追蹤；此回覆不會自動結案或變更 loading。</p></section>
+  </main>
+  <script>
+    const token = location.hash.slice(1);
+    const form = document.getElementById('feedback');
+    const error = document.getElementById('error');
+    async function request(operation, data) {
+      const response = await fetch('/api/loading-feedback/' + operation, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({token, ...data}), cache: 'no-store'
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || 'Unable to save response. Please try again.');
+      return result;
+    }
+    function showError(problem) { error.textContent = problem.message; error.hidden = false; }
+    async function load() {
+      try {
+        const context = await request('context', {});
+        const section = document.getElementById('context');
+        for (const finding of context.findings) {
+          const line = document.createElement('p');
+          line.textContent = [finding.owner, finding.ips_case_number, finding.jira_id, finding.hsd_id, finding.title, finding.message].filter(Boolean).join(' / ');
+          section.append(line);
+        }
+        if (context.review_code === 'duplicate_issue_title') document.getElementById('question').textContent = 'Do these entries represent the same work? / 這些紀錄是否代表相同工作？';
+        for (const choice of context.choices) {
+          const label = document.createElement('label');
+          label.className = 'choice';
+          const radio = document.createElement('input');
+          Object.assign(radio, {type: 'radio', name: 'reason', value: choice.value, required: true});
+          const text = document.createElement('span');
+          text.textContent = choice.label;
+          label.append(radio, text);
+          document.getElementById('choices').append(label);
+        }
+        section.hidden = false;
+        form.hidden = false;
+      } catch (problem) { showError(problem); }
+      document.getElementById('status').hidden = true;
+    }
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const button = form.querySelector('button');
+      button.disabled = true;
+      error.hidden = true;
+      try {
+        const saved = await request('respond', {reason: new FormData(form).get('reason'), comment: document.getElementById('comment').value});
+        document.getElementById('action').textContent = 'Suggested follow-up / 建議後續行動: ' + saved.management_action;
+        form.hidden = true;
+        document.getElementById('success').hidden = false;
+      } catch (problem) { showError(problem); }
+      finally { button.disabled = false; }
+    });
+    load();
+  </script>
+</body>
+</html>

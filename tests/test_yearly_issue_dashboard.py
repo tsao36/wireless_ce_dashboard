@@ -1,4 +1,5 @@
 from datetime import date, datetime, timedelta
+from unittest.mock import MagicMock
 
 from yearly_issue_dashboard import (
     active_weight_rows,
@@ -14,6 +15,32 @@ from yearly_issue_dashboard import (
     turnaround_issue_records,
     yearly_weight_rows,
 )
+
+
+def test_yearly_api_excludes_old_years_and_preserves_legacy_source(monkeypatch):
+    import loading_dashboard as dashboard
+
+    monkeypatch.setattr(dashboard, "CURRENT_YEAR", 2026)
+    for requested_year, expected_year, expected_source in (
+        (2022, 2026, "ips_jira_bugs_v2"),
+        (2023, 2023, "ips_jira_bugs"),
+        (2025, 2025, "ips_jira_bugs"),
+        (2026, 2026, "ips_jira_bugs_v2"),
+    ):
+        connection = MagicMock()
+        cursor = connection.cursor.return_value.__enter__.return_value
+        cursor.fetchall.side_effect = [
+            [("ips_jira_bugs", "ips_created_date"), ("ips_jira_bugs_v2", "ips_created_date")],
+            [("ips_jira_bugs", 2022), ("ips_jira_bugs", 2023), ("ips_jira_bugs", 2025),
+             ("ips_jira_bugs", 2026), ("ips_jira_bugs_v2", 2026)],
+            [],
+        ]
+        monkeypatch.setattr(dashboard, "_yearly_db_connection", lambda: (connection, False))
+        result = dashboard._load_yearly_issues(requested_year, dashboard.TEAM_LOADING_TEST_TABLE)
+        assert result["years"] == [2026, 2025, 2023]
+        assert result["selected_year"] == expected_year
+        assert result["source_table"] == expected_source
+        assert cursor.execute.call_args.args[1] == (expected_year, expected_year + 1)
 
 
 def test_scorecard_deduplicates_issue_ids_and_uses_dax_rates():
@@ -504,3 +531,20 @@ def test_yearly_weight_rows_include_all_unpromoted_issues_in_selected_year():
     assert {row["source_type"] for row in weight_rows} == {"ips", "jira", "hsd"}
     assert {row.get("ips_case_number") for row in weight_rows if row["source_type"] != "hsd"} == {"101", "102", ""}
     assert {row.get("jira_id") for row in weight_rows if row["source_type"] == "jira"} == {"WIFI-1", "WIFI-2", "WIFI-3"}
+
+
+def test_yearly_reader_comparison_uses_same_category_as_weight(monkeypatch):
+    import loading_dashboard as dashboard
+
+    records = [{"engineer": "Engineer A", "ips_case_number": "101", "ips_created_date": date(2026, 1, 1),
+                "ips_title": "Customer issue", "bug_project": "WIFI"}]
+    monkeypatch.setattr(dashboard.category_model, "load_category_model", lambda path: {})
+    monkeypatch.setattr(dashboard.category_model, "load_weight_map", lambda path: ({"audio": 2.0}, {}, 1.0))
+    monkeypatch.setattr(dashboard.category_model, "classify_issue_title", lambda *args, **kwargs: ("Connectivity", 0.8))
+    monkeypatch.setattr(dashboard, "_reviewed_category_overrides", lambda: {"101": "Audio"})
+    resources = {}
+    totals, note = dashboard._yearly_weighted_loading(records, "engineer", 2026, resources)
+    assert totals == {"engineer a": 2.0}
+    assert note == ""
+    assert resources["reader_comparisons"][0]["category"] == "Audio"
+    assert resources["reader_comparisons"][0]["category_method"] == "Human review"

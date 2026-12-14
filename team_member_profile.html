@@ -405,6 +405,7 @@
     }
     @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
   </style>
+  <link rel="stylesheet" href="engineer_review.css?v=1">
 </head>
 <body>
   <div class="shell">
@@ -420,29 +421,22 @@
     <main class="war-record" aria-labelledby="profile-name">
       <section class="portrait-column" aria-label="工程師肖像">
         <div class="portrait-stage" id="portrait-stage"></div>
-        <div class="portrait-plaque">
-          <span class="name-seal" aria-hidden="true">將</span>
-          <h1 class="profile-name" id="profile-name">工程師</h1>
-          <p class="profile-role" id="profile-role">團隊專家</p>
-        </div>
       </section>
       <section class="command-column">
         <div class="identity-panel">
+          <header class="profile-heading">
+            <h1 class="profile-name" id="profile-name">工程師</h1>
+            <p class="profile-role" id="profile-role">團隊專家</p>
+          </header>
           <div class="identity-title">名將檔案</div>
           <ul class="field-ledger">
             <li><strong>勢力</strong><span id="profile-faction">無線客戶工程團隊</span></li>
             <li><strong>專長</strong><span id="profile-specialty">Wi-Fi / 藍牙支援</span></li>
             <li><strong>職掌</strong><span id="profile-role-ledger">客戶問題處理</span></li>
             <li><strong>目前戰況</strong><span><span id="ledger-current">-</span> 件進行中</span></li>
-            <li><strong>本年戰績</strong><span><span id="ledger-year">-</span> 件問題</span></li>
+            <li><strong>本年戰績</strong><span><span id="ledger-year">-</span> 件問題 <small id="ledger-year-rank"></small></span></li>
           </ul>
-          <div class="combat-banner">士氣穩定　・　任務進行中</div>
         </div>
-        <section class="ability-panel" aria-labelledby="ability-title">
-          <div class="panel-head"><h2 id="ability-title">五維能力</h2><span class="panel-tag">暫定評分</span></div>
-          <div class="ability-body"><svg class="radar" id="ability-chart" viewBox="0 0 420 350" role="img" aria-label="工程師能力雷達圖"></svg></div>
-          <p class="rating-note">評分目前為姓名衍生的示意值，非正式績效評估。</p>
-        </section>
       </section>
       <section class="lower-command">
         <div class="stat-grid" aria-label="目前工程師統計">
@@ -456,15 +450,112 @@
             <div class="panel-head"><h2 id="history-title">歷年戰績</h2><span class="panel-tag">每年問題數</span></div>
             <div class="year-bars" id="year-bars"><div class="empty-state">載入年度戰績...</div></div>
           </section>
-          <section class="panel" aria-labelledby="tasks-title">
+          <section class="panel" id="legacy-tasks" aria-labelledby="tasks-title">
             <div class="panel-head"><h2 id="tasks-title">受領任務</h2><span class="panel-tag" id="tasks-panel-tag">任務</span></div>
             <ul class="tasks-list" id="tasks-list"><li class="empty-state">載入受領任務...</li></ul>
           </section>
         </div>
       </section>
+      <section class="review-workspace" id="review-workspace" aria-label="Engineer review workspace">
+        <div class="review-toolbar">
+          <span id="review-access-state">Locked</span>
+          <div class="review-actions">
+            <button type="button" id="review-reload">Reload</button>
+            <button type="button" id="review-unlock">Unlock reviews</button>
+            <button type="button" id="review-lock" hidden>Lock reviews</button>
+          </div>
+        </div>
+        <p id="review-message" class="review-message" role="status" aria-live="polite"></p>
+        <nav class="review-tabs" role="tablist" aria-label="Review views">
+          <button type="button" id="tasks-view-tab" role="tab" aria-selected="true" aria-controls="review-tasks" data-review-tab="review-tasks">Tasks &amp; Projects</button>
+          <button type="button" id="goals-view-tab" role="tab" aria-selected="false" aria-controls="review-goals" data-review-tab="review-goals">Yearly Goals</button>
+          <button type="button" id="meeting-view-tab" role="tab" aria-selected="false" aria-controls="review-meeting" data-review-tab="review-meeting">1:1 Review</button>
+          <button type="button" id="issues-view-tab" role="tab" aria-selected="false" aria-controls="review-issue-panel" data-review-tab="review-issue-panel">Issue Loading</button>
+          <button type="button" id="history-view-tab" role="tab" aria-selected="false" aria-controls="review-history" data-review-tab="review-history">History</button>
+        </nav>
+        <section id="review-tasks" data-review-panel role="tabpanel" aria-labelledby="tasks-view-tab">
+          <div class="review-section-head"><h2>Tasks &amp; Projects</h2><button type="button" id="add-task" data-write="excel" disabled>Add task / project</button></div>
+          <div class="review-filters">
+            <input id="task-search" type="search" placeholder="Search tasks" aria-label="Search tasks">
+            <select id="task-filter" aria-label="Filter tasks"><option value="open">Open tasks</option><option value="all">All tasks</option><option value="blocked">Blocked</option><option value="done">Completed</option></select>
+          </div>
+          <p id="task-total" class="review-muted"></p>
+          <div class="review-table-wrap" tabindex="0" aria-label="Task table">
+            <table class="review-table"><thead><tr><th>Task / Project</th><th>Status</th><th>Milestones</th><th>Due</th><th>Next Action</th></tr></thead><tbody id="task-table-body"></tbody></table>
+          </div>
+        </section>
+        <section id="review-goals" data-review-panel role="tabpanel" aria-labelledby="goals-view-tab" hidden>
+          <div class="review-section-head"><h2>Yearly Goals</h2><button type="button" id="add-goal" data-write disabled>Add goal</button></div>
+          <div id="goal-list"></div>
+        </section>
+        <section id="review-meeting" data-review-panel role="tabpanel" aria-labelledby="meeting-view-tab" hidden>
+          <div class="review-section-head"><h2>Biweekly 1:1</h2></div>
+          <div id="previous-commitments"></div>
+          <form id="one-on-one-form">
+            <fieldset id="one-on-one-fields" disabled style="border:0;padding:0;margin:0">
+              <div class="review-form-grid">
+                <label>Review date<input name="date" type="date" required></label>
+                <label>Next review<input name="next_date" type="date"></label>
+                <label>Accomplishments<textarea name="accomplishments" maxlength="8000"></textarea></label>
+                <label>Discussion / blockers<textarea name="discussion" maxlength="8000"></textarea></label>
+                <label>Support needed<textarea name="support" maxlength="8000"></textarea></label>
+                <label>Agreed decisions / actions<textarea name="decisions" maxlength="8000"></textarea></label>
+                <label class="wide">Impact / quality / collaboration evidence<textarea name="evidence" maxlength="8000"></textarea></label>
+                <label class="wide">Next commitments<select id="review-commitments" name="commitment_ids" multiple aria-label="Next commitments"></select></label>
+              </div>
+              <div class="review-actions" style="margin-top:16px"><button type="submit" id="review-save" data-write disabled>Save review snapshot</button></div>
+            </fieldset>
+          </form>
+        </section>
+        <section id="review-issue-panel" data-review-panel role="tabpanel" aria-labelledby="issues-view-tab" hidden>
+          <div class="review-section-head"><h2>Issue Loading</h2></div>
+          <p id="review-loading-change"></p>
+          <div class="review-issue-list" id="review-issues"></div>
+        </section>
+        <section id="review-history" data-review-panel role="tabpanel" aria-labelledby="history-view-tab" hidden>
+          <div class="review-section-head"><h2>1:1 Review History</h2></div><div id="review-history-list"></div>
+          <div class="review-section-head" style="margin-top:24px"><h2>Excel Task Updates</h2></div><div id="task-audit-list"></div>
+        </section>
+      </section>
     </main>
   </div>
+  <dialog class="review-dialog" id="review-access-dialog" aria-labelledby="access-title">
+    <div class="review-section-head"><h2 id="access-title">Manager access</h2><button type="button" data-close aria-label="Close access dialog">Close</button></div>
+    <form id="review-access-form"><label>Access token<input id="review-access-token" type="password" required autocomplete="current-password"></label><p class="review-message error" id="access-message" role="alert"></p><button id="access-submit" type="submit">Unlock</button></form>
+  </dialog>
+  <dialog class="review-dialog" id="task-dialog" aria-labelledby="task-dialog-title">
+    <div class="review-section-head"><h2 id="task-dialog-title">Task / Project</h2><button type="button" data-close aria-label="Close task dialog">Close</button></div>
+    <form id="task-form">
+      <div class="review-form-grid">
+        <label class="wide">Title<input name="title" required maxlength="4000"></label>
+        <label>Type<select name="kind"><option value="task">Task</option><option value="project">Project</option></select></label>
+        <label>Status<select name="status"><option value="not_started">Not started</option><option value="in_progress">In progress</option><option value="blocked">Blocked</option><option value="on_hold">On hold</option><option value="done">Done</option></select></label>
+        <label>Priority<input name="priority" maxlength="160"></label>
+        <label>Due date<input name="due" type="date"></label>
+        <label class="wide">Linked yearly goal<select name="goal_id" id="task-goal"></select></label>
+        <label>Next action<textarea name="next_action" maxlength="4000"></textarea></label>
+        <label>Blocker / support needed<textarea name="blocker" maxlength="4000"></textarea></label>
+        <label class="wide">Evidence / result link<textarea name="evidence" maxlength="4000"></textarea></label>
+      </div>
+      <fieldset><legend>Milestones</legend><div id="milestone-list"></div><button id="add-milestone" type="button">Add milestone</button></fieldset>
+      <p class="review-message error" id="task-dialog-message" role="alert"></p>
+      <div class="review-actions"><button id="task-save" type="submit">Save to Excel</button><button id="task-reload" type="button">Reload current Excel state</button></div>
+    </form>
+  </dialog>
+  <dialog class="review-dialog" id="goal-dialog" aria-labelledby="goal-dialog-title">
+    <div class="review-section-head"><h2 id="goal-dialog-title">Yearly goal</h2><button type="button" data-close aria-label="Close goal dialog">Close</button></div>
+    <form id="goal-form"><div class="review-form-grid">
+      <label class="wide">Goal<input name="title" required maxlength="1000"></label>
+      <label>Measure<input name="metric" required maxlength="1000"></label>
+      <label>Target<input name="target" required maxlength="1000"></label>
+      <label>Current result<input name="current" maxlength="1000"></label>
+      <label>Target date<input name="due" type="date"></label>
+      <label>Status<select name="status"><option value="on_track">On track</option><option value="at_risk">At risk</option><option value="achieved">Achieved</option></select></label>
+      <label class="wide">Evidence / result link<textarea name="evidence" maxlength="1000"></textarea></label>
+    </div><p class="review-message error" id="goal-dialog-message" role="alert"></p><div class="review-actions"><button id="goal-save" type="submit">Save goal</button><button id="goal-reload" type="button">Reload current goal</button></div></form>
+  </dialog>
   <script src="engineer_headshots.js?v=2k-1"></script>
+  <script src="engineer_review.js?v=1"></script>
   <script>
     const API_BASE = window.location.protocol === 'file:' ? 'http://127.0.0.1:8010' : '';
     const namesToRoles = new Map([
@@ -481,7 +572,6 @@
       'BT': new Set(['matt chen', 'steven1 chen', 'steven chen', 'yu-wei chen', 'wesley kuo', 'bingyue sun', 'bingyue', 'zou juan', 'juan zou', 'brenton', 'brenton wu']),
       'Software': new Set(['sam hsu', 'sam']),
     };
-    const abilities = ['判讀', '除錯', '客戶', '協作', '創新'];
     const els = {
       select: document.querySelector('#engineer-select'), status: document.querySelector('#profile-status'),
       name: document.querySelector('#profile-name'), role: document.querySelector('#profile-role'),
@@ -489,9 +579,10 @@
       weighted: document.querySelector('#weighted-loading'), rank: document.querySelector('#loading-rank'),
       tasks: document.querySelector('#task-count'), currentYear: document.querySelector('#year-current'),
       currentYearLabel: document.querySelector('#year-current-label'), bars: document.querySelector('#year-bars'),
-      radar: document.querySelector('#ability-chart'), tasksList: document.querySelector('#tasks-list'),
+      tasksList: document.querySelector('#tasks-list'),
       tasksTag: document.querySelector('#tasks-panel-tag'), refresh: document.querySelector('#refresh-profile'),
       ledgerCurrent: document.querySelector('#ledger-current'), ledgerYear: document.querySelector('#ledger-year'),
+      ledgerYearRank: document.querySelector('#ledger-year-rank'),
       roleLedger: document.querySelector('#profile-role-ledger'), specialty: document.querySelector('#profile-specialty'),
       faction: document.querySelector('#profile-faction'),
     };
@@ -545,43 +636,24 @@
       els.portrait.innerHTML = `<div class="portrait-fallback" aria-label="無可用肖像">${initials || 'CE'}</div>`;
     }
 
-    function abilityScores(name) {
-      let hash = 2166136261;
-      for (const character of normalize(name)) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619);
-      return abilities.map((_, index) => 68 + ((Math.abs(hash >>> 0) >>> (index * 3)) % 27));
-    }
-
-    function renderRadar(name) {
-      const scores = abilityScores(name);
-      const center = { x: 210, y: 176 };
-      const radius = 112;
-      const point = (index, scale) => {
-        const angle = -Math.PI / 2 + (Math.PI * 2 * index / abilities.length);
-        return [center.x + Math.cos(angle) * radius * scale, center.y + Math.sin(angle) * radius * scale];
-      };
-      const polygon = scale => abilities.map((_, index) => point(index, scale).join(',')).join(' ');
-      const axes = abilities.map((_, index) => { const [x, y] = point(index, 1); return `<line class="radar-axis" x1="${center.x}" y1="${center.y}" x2="${x}" y2="${y}" />`; }).join('');
-      const grids = [1, .75, .5, .25].map(scale => `<polygon class="radar-grid" points="${polygon(scale)}" />`).join('');
-      const shape = scores.map((score, index) => point(index, score / 100).join(',')).join(' ');
-      const dots = scores.map((score, index) => { const [x, y] = point(index, score / 100); return `<circle class="radar-dot" cx="${x}" cy="${y}" r="5" />`; }).join('');
-      const labels = abilities.map((label, index) => {
-        const [x, y] = point(index, 1.3);
-        return `<text class="radar-label" x="${x}" y="${y - 3}">${label}</text><text class="radar-value" x="${x}" y="${y + 12}">${scores[index]}</text>`;
-      }).join('');
-      els.radar.innerHTML = `${grids}${axes}<polygon class="radar-shape" points="${shape}" />${dots}${labels}`;
-    }
-
     function assignedTasks(name) {
       const tasks = [];
       (activity.sheets || []).forEach(sheet => {
         const ownerIndex = (sheet.columns || []).findIndex(column => /^(owner|engineer|assignee|technical owner)$/i.test(String(column.label || '').trim()));
-        if (ownerIndex < 0) return;
+        const indexOf = label => (sheet.columns || []).findIndex(column => String(column.label || '').trim().toLowerCase() === label);
+        const titleIndex = (sheet.columns || []).findIndex(column => /^(tasks|task|task \/ project|project|title)$/i.test(String(column.label || '').trim()));
+        if (ownerIndex < 0 || titleIndex < 0) return;
         (sheet.rows || []).filter(row => row.row !== 1).forEach(row => {
           if (!sameEngineer(row.values?.[ownerIndex], name)) return;
-          const text = (row.values || []).map((value, index) => ({ value: String(value ?? '').trim(), index })).find(item => item.index !== ownerIndex && item.value && !/^(y|n)$/i.test(item.value));
+          const valueOf = label => String(row.values?.[indexOf(label)] ?? '').trim();
+          const complete = valueOf('complete') || valueOf('completed');
+          const status = valueOf('ce status');
           tasks.push({
-            title: text?.value || '受領事項', sheet: sheet.name || '活動工作表',
-            status: String(row.values?.find(value => /^(complete|open|pending|done)$/i.test(String(value || '').trim())) || '進行中'),
+            title: String(row.values?.[titleIndex] || '受領事項'), sheet: sheet.name || '活動工作表',
+            status: /^(y|yes|true|done|complete|1)$/i.test(complete) ? 'done'
+              : ['not_started', 'in_progress', 'blocked', 'on_hold'].includes(status) ? status : complete ? 'in_progress' : 'not_started',
+            priority: valueOf('priority'), due: valueOf('ce due date'), next_action: valueOf('ce next action'),
+            blocker: valueOf('ce blocker'), kind: valueOf('ce type') || 'task',
           });
         });
       });
@@ -607,7 +679,7 @@
             ? 'Wi-Fi / 客戶問題 / 系統分析'
             : '無線客戶工程 / 系統分析';
       els.select.value = (loading.rows || []).find(item => sameEngineer(item.name, displayName))?.name || displayName;
-      renderPortrait(displayName); renderRadar(displayName);
+      renderPortrait(displayName);
       const ranked = [...(loading.rows || [])].sort((left, right) => Number(right.weighted_loading_value || 0) - Number(left.weighted_loading_value || 0));
       const rank = ranked.findIndex(item => sameEngineer(item.name, displayName)) + 1;
       const activeUips = row ? Number(row.active_uips ?? Math.max(0, Number(row.uips || 0) - Number(row.stale_ips || 0) - Number(row.close_pending || 0))) : 0;
@@ -634,7 +706,19 @@
       const current = history.find(item => Number(item.year) === new Date().getFullYear()) || history.at(-1);
       els.currentYear.textContent = current ? current.count.toLocaleString() : '-';
       els.ledgerYear.textContent = current ? current.count.toLocaleString() : '-';
+      const annualData = yearly.find(item => Number(item.selected_year) === Number(current?.year));
+      const annualTeam = (loading.rows || []).map(member => {
+        const annualMember = annualData?.engineers?.groups?.find(group => sameEngineer(group.name, member.name));
+        return { name: member.name, count: Number(annualMember?.total_issue_count || 0) };
+      });
+      const annualMember = annualTeam.find(member => sameEngineer(member.name, displayName));
+      const annualRank = annualData && annualMember
+        ? annualTeam.filter(member => member.count > annualMember.count).length + 1 : 0;
+      const annualTied = annualMember && annualTeam.filter(member => member.count === annualMember.count).length > 1;
+      els.ledgerYearRank.textContent = annualRank
+        ? `（${annualTied ? '並列' : ''}第 ${annualRank} 名／${annualTeam.length} 人）` : '';
       els.currentYearLabel.textContent = current ? `${current.year} 年問題` : '無年度資料';
+      document.dispatchEvent(new CustomEvent('engineer-profile-change', { detail: { name: displayName, workload: row, tasks } }));
       const nextUrl = new URL(location.href);
       nextUrl.searchParams.set('engineer', displayName);
       window.history.replaceState({}, '', nextUrl);
@@ -684,7 +768,6 @@
     if (selectedName) {
       els.name.textContent = selectedName;
       renderPortrait(selectedName);
-      renderRadar(selectedName);
     }
     loadProfile();
   </script>

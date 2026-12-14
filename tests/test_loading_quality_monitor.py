@@ -110,6 +110,21 @@ class LoadingQualityMonitorTests(unittest.TestCase):
         self.assertIn("weighted_load_mismatch", codes)
         self.assertEqual(report["status"], "error")
 
+    def test_display_only_stale_linked_issues_are_not_audited_as_active(self):
+        payload = {
+            "generated_at": "2026-11-26T12:00:00+00:00",
+            "rows": [{
+                "name": "Steven1 Chen", "weighted_loading_value": 0,
+                "active_uips": 0, "jira": 0, "active_hsd": 0,
+                "issue_details": [{
+                    "ips_case_number": "1036399", "hsd_id": "14029015089",
+                    "ips_title": "test", "created": "2026-01-01", "is_stale": True,
+                }],
+            }],
+        }
+        report = audit_snapshot(payload, now=datetime(2026, 11, 26, 13, tzinfo=timezone.utc))
+        self.assertEqual(report["findings"], [])
+
     def test_duplicate_issue_assignments_are_errors(self):
         issue = {
             "source_type": "jira",
@@ -131,6 +146,21 @@ class LoadingQualityMonitorTests(unittest.TestCase):
         self.assertEqual(len(duplicate), 2)
         self.assertNotIn("duplicate_issue_title", {finding["code"] for finding in report["findings"]})
         self.assertEqual(report["status"], "error")
+
+    def test_duplicate_secondary_hsd_is_detected_without_self_duplicates(self):
+        issue = {"ips_title": "Wi-Fi disconnects after resume from sleep", "issue_weight": 1,
+                 "created": "2026-11-25"}
+        payload = {
+            "generated_at": "2026-11-26T12:00:00+00:00",
+            "rows": [
+                {"name": "A", "issue_details": [dict(issue, hsd_id="10", hsd_ids=["10", "20"])]},
+                {"name": "B", "issue_details": [dict(issue, hsd_id="20", hsd_ids=["20"])]},
+            ],
+        }
+        report = audit_snapshot(payload, now=datetime(2026, 11, 26, 13, tzinfo=timezone.utc))
+        duplicates = [finding["identifier"] for finding in report["findings"]
+                      if finding["code"] == "duplicate_issue_assignment"]
+        self.assertEqual(duplicates, ["20"])
 
     def test_duplicate_titles_on_distinct_issues_are_ai_candidates(self):
         payload = {
@@ -235,6 +265,55 @@ class LoadingQualityMonitorTests(unittest.TestCase):
         recipients = email_report.call_args.args[1]
         self.assertIn("frank.lee@intel.com", recipients)
         self.assertIn("jonathan.tsao@intel.com", recipients)
+
+    def test_count_mismatch_routes_only_to_data_owner(self):
+        mismatch = {"owner": "Frank Lee", "code": "issue_count_mismatch", "message": "Counts differ"}
+        issue = {"owner": "Frank Lee", "code": "old_active_issue", "jira_id": "WIFI-1", "message": "Old"}
+        report = {"status": "error", "findings": [mismatch, issue], "ai_review": []}
+        with patch.dict("loading_quality_monitor.os.environ", {"LOADING_QUALITY_SUPERVISOR_EMAIL": "manager@example.com"}), \
+             patch("loading_quality_monitor._email_report") as email_report:
+            _send_anomaly_emails(report)
+        data_report, data_recipients = email_report.call_args_list[0].args
+        engineer_report, engineer_recipients = email_report.call_args_list[1].args
+        self.assertEqual(data_recipients, ["jonathan.tsao@intel.com"])
+        self.assertEqual(data_report["findings"], [mismatch])
+        self.assertIn("frank.lee@intel.com", engineer_recipients)
+        self.assertEqual(engineer_report["findings"], [issue])
+
+    def test_duplicate_title_email_suggests_correcting_source_record(self):
+        report = {"findings": [{"owner": "Frank Lee", "code": "duplicate_issue_title", "jira_id": "WIFI-1", "message": "Matching title"}]}
+        with (patch("loading_quality_monitor.load_smtp_settings", return_value={"SMTP_FROM": "monitor@example.com"}),
+              patch("loading_quality_monitor.create_invitation", return_value="test-token"),
+              patch("loading_quality_monitor.require_sending_settings"),
+              patch("loading_quality_monitor.send_messages") as send_messages):
+            _email_report(report, ["engineer@example.com"])
+        body = send_messages.call_args.args[0][0].get_body(("plain",)).get_content()
+        self.assertIn("confirm whether they represent the same work", body)
+        self.assertIn("update the appropriate source record", body)
+
+    def test_aged_issue_email_includes_response_link_without_duplicate_jira(self):
+        report = {"findings": [{"owner": "Yu-Wei Chen", "code": "old_active_issue", "jira_id": "BT-537756", "message": "Old"}]}
+        with (patch("loading_quality_monitor.load_smtp_settings", return_value={"SMTP_FROM": "monitor@example.com"}),
+              patch("loading_quality_monitor.create_invitation", return_value="test-token"),
+              patch("loading_quality_monitor.require_sending_settings"),
+              patch("loading_quality_monitor.send_messages") as send_messages):
+            _email_report(report, ["engineer@example.com"])
+        message = send_messages.call_args.args[0][0]
+        for subtype in ("plain", "html"):
+            body = message.get_body((subtype,)).get_content()
+            self.assertIn("loading_feedback.html#test-token", body)
+            self.assertNotIn("Jira BT-537756 / Jira BT-537756", body)
+            self.assertNotIn("Jira BT-537756; Jira BT-537756", body)
+            self.assertIn("pending management review", body)
+
+    def test_count_mismatch_email_describes_data_owner_action(self):
+        report = {"findings": [{"owner": "Frank Lee", "code": "issue_count_mismatch", "message": "Counts differ"}]}
+        with (patch("loading_quality_monitor.load_smtp_settings", return_value={"SMTP_FROM": "monitor@example.com"}),
+              patch("loading_quality_monitor.require_sending_settings"),
+              patch("loading_quality_monitor.send_messages") as send_messages):
+            _email_report(report, ["jonathan.tsao@intel.com"])
+        body = send_messages.call_args.args[0][0].get_body(("plain",)).get_content()
+        self.assertIn("Reconcile the issue details with the active counts", body)
 
     def test_monitor_runs_every_two_days(self):
         with TemporaryDirectory() as directory:

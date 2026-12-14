@@ -67,7 +67,7 @@ EMAIL_TEMPLATE = r"""<!DOCTYPE html>
                   <td style="padding:20px;">
                     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;border-collapse:collapse;">
                       <tr>
-                        <td style="font-size:16px;font-weight:700;line-height:1.4;color:#0366d6;">Issue {{ issue.id }} / {{ issue.jira_id }}</td>
+                        <td style="font-size:16px;font-weight:700;line-height:1.4;color:#0366d6;">Issue {{ issue.id }}{% if issue.jira_id %} / {{ issue.jira_id }}{% endif %}</td>
                         <td align="right" style="font-size:11px;line-height:1.4;"><span style="display:inline-block;padding:2px 7px;border:1px solid #ffc9c9;background-color:#fff5f5;color:#c92a2a;font-weight:700;">{{ issue.status_tag }}</span></td>
                       </tr>
                     </table>
@@ -106,6 +106,7 @@ EMAIL_TEMPLATE = r"""<!DOCTYPE html>
 
                     <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;border-collapse:separate;">
                       <tr>
+                        {% if issue.links.feedback %}<td style="padding:0 10px 0 0;"><a href="{{ issue.links.feedback }}" style="display:inline-block;padding:10px 16px;background-color:#176a55;color:#ffffff;font-size:13px;font-weight:700;text-decoration:none;">Respond / 回覆</a></td>{% endif %}
                         {% if issue.links.source_issue %}<td style="padding:0 10px 0 0;"><a href="{{ issue.links.source_issue }}" target="_blank" style="display:inline-block;padding:10px 16px;background-color:#0366d6;color:#ffffff;font-size:13px;font-weight:700;text-decoration:none;">Open SF Case (來源問題)</a></td>{% endif %}
                         {% if issue.links.dashboard %}<td style="padding:0;"><a href="{{ issue.links.dashboard }}" target="_blank" style="display:inline-block;padding:9px 16px;border:1px solid #d1d5da;background-color:#ffffff;color:#24292e;font-size:13px;font-weight:700;text-decoration:none;">Bug Dashboard</a></td>{% endif %}
                       </tr>
@@ -185,6 +186,7 @@ def normalize_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
             "links": {
                 "source_issue": _safe_url(links.get("source_issue")),
                 "dashboard": _safe_url(links.get("dashboard")),
+              "feedback": _safe_url(links.get("feedback")),
             },
         })
     return {
@@ -223,7 +225,7 @@ def render_notification_text(payload: Mapping[str, Any]) -> str:
         identifiers = "; ".join(value for value in (issue["id"], issue["jira_id"]) if value)
         lines.extend([
             "",
-            f"Issue {issue['id']} / {issue['jira_id']} [{issue['status_tag']}]",
+            f"Issue {issue['id']}{' / ' + issue['jira_id'] if issue['jira_id'] else ''} [{issue['status_tag']}]",
             f"Identifiers / 識別碼: {identifiers}",
             f"Title / 標題: {issue['title']}",
             f"Category / 分類: {issue['category']} | Weight / 權重: {issue['weight']}",
@@ -242,6 +244,8 @@ def render_notification_text(payload: Mapping[str, Any]) -> str:
         ])
         if issue["links"]["source_issue"]:
             lines.append(f"Open source issue / 開啟來源問題: {issue['links']['source_issue']}")
+        if issue["links"]["feedback"]:
+          lines.append(f"Respond / 回覆: {issue['links']['feedback']}")
         if issue["links"]["dashboard"]:
             lines.append(f"Open bug dashboard / 開啟問題儀表板: {issue['links']['dashboard']}")
     return "\n".join(unescape(line) for line in lines)

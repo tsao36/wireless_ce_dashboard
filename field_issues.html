@@ -32,6 +32,15 @@
     .view-toggle button + button { border-left:1px solid var(--line); }
     .view-toggle button[aria-pressed="true"] { color:#FAF9F3; background:var(--deep); }
     .view-toggle button:focus-visible { outline:3px solid rgba(188,112,74,.4); outline-offset:-3px; }
+    .history-controls { display:flex; flex-wrap:wrap; gap:14px; align-items:end; padding:14px 20px; }
+    .history-controls label { display:grid; gap:5px; color:var(--muted); font-size:13px; font-weight:700; }
+    .history-controls input { min-height:36px; padding:6px 9px; border:1px solid var(--line); border-radius:4px; background:#fff; font:14px "Segoe UI",Tahoma,sans-serif; }
+    .history-scroll { overflow-x:auto; }
+    .history-table { min-width:900px; }
+    .history-table td { padding:10px 14px; vertical-align:top; overflow-wrap:anywhere; }
+    .history-table tbody tr:nth-child(even) td { background:#F0F3F5; }
+    .history-table a { color:var(--ink); font-weight:700; }
+    .history-state { font-weight:700; }
     .error { color:var(--accent) !important; font-weight:700; }
     table { width:100%; border-collapse:collapse; font-size:14px; }
     th { padding:12px 14px; color:#FAF9F3; background:var(--deep); text-align:left; white-space:nowrap; }
@@ -57,6 +66,18 @@
     .issue-table td.id { white-space:nowrap; }
     .issue-table tbody tr:nth-child(even) td { background:#F0F3F5; }
     .issue-table a { color:var(--ink); font-weight:700; }
+    .offload-button { min-width:105px; padding:7px 10px; border:1px solid var(--deep); border-radius:4px; background:#fff; color:var(--ink); font:700 12px "Segoe UI",Tahoma,sans-serif; cursor:pointer; }
+    .offload-button:hover,.offload-button:focus-visible { background:var(--deep); color:#fff; }
+    .offload-button:disabled { opacity:.55; cursor:default; }
+    #submit-modal { width:min(440px,calc(100% - 28px)); }
+    .submit-form { display:grid; gap:14px; padding:20px; }
+    .submit-form label { font-size:14px; font-weight:700; }
+    .submit-form input { width:100%; min-height:42px; padding:9px 10px; border:1px solid var(--line); border-radius:4px; background:#fff; font:16px "Segoe UI",Tahoma,sans-serif; }
+    .submit-form button { justify-self:start; min-height:42px; padding:9px 16px; border:1px solid var(--deep); border-radius:4px; background:var(--deep); color:#fff; font:700 14px "Segoe UI",Tahoma,sans-serif; cursor:pointer; }
+    .submit-form button:disabled { opacity:.55; cursor:wait; }
+    #submit-status { min-height:1em; margin:0; color:var(--muted); font-size:13px; }
+    #offload-status { padding:10px 20px; color:var(--muted); font-size:13px; }
+    #offload-status:empty { display:none; }
     mark { background:#E8B99E; color:inherit; padding:0 2px; border-radius:2px; }
     @media (max-width:650px) {
       main { width:calc(100% - 20px); margin:18px auto; }
@@ -70,7 +91,7 @@
   <main>
     <header class="masthead">
       <div><h1>Field Issues by Engineer</h1><p class="subtitle">ips_jira_bugs entries whose IPS title or Jira summary contains “field issue”</p></div>
-      <div class="actions"><button class="refresh" type="button" id="refresh">Refresh</button><a class="nav-link" href="index.html">Back to dashboard</a></div>
+      <div class="actions"><button class="refresh" type="button" id="open-submit">Submit IPS for offload</button><button class="refresh" type="button" id="refresh">Refresh</button><a class="nav-link" href="index.html">Back to dashboard</a></div>
     </header>
     <section class="summary" aria-label="Field issue summary">
       <div class="stat"><span>Field issues</span><strong id="issue-total">-</strong></div>
@@ -78,19 +99,34 @@
       <div class="stat"><span>Loaded</span><strong id="loaded-at">-</strong></div>
     </section>
     <section class="panel">
-      <div class="panel-head"><h2>Issue count per engineer</h2><span id="status" role="status" aria-live="polite">Loading...</span></div>
-      <div class="toolbar"><span class="toolbar-label" id="view-label">View</span><div class="view-toggle" role="group" aria-labelledby="view-label"><button type="button" data-view="active" aria-pressed="true">Currently active</button><button type="button" data-view="year" aria-pressed="false" id="year-button">All in 2026</button></div></div>
-      <table class="engineer-table">
+      <div class="panel-head"><h2 id="panel-title">Issue count per engineer</h2><span id="status" role="status" aria-live="polite">Loading...</span></div>
+      <div class="toolbar"><span class="toolbar-label" id="view-label">View</span><div class="view-toggle" role="group" aria-labelledby="view-label"><button type="button" data-view="active" aria-pressed="true">Currently active</button><button type="button" data-view="year" aria-pressed="false" id="year-button">All in 2026</button><button type="button" data-view="history" aria-pressed="false">Offload history</button></div></div>
+      <table class="engineer-table" id="engineer-table">
         <thead><tr><th scope="col">Engineer</th><th scope="col">Field issues</th></tr></thead>
         <tbody id="engineer-body"></tbody>
         <tfoot id="engineer-foot"></tfoot>
       </table>
       <div class="empty" id="empty" hidden></div>
+      <div id="history-view" hidden>
+        <div class="history-controls"><label for="history-month">Month<input type="month" id="history-month"></label><label for="history-search">Search<input type="search" id="history-search" placeholder="IPS, title or engineer"></label></div>
+        <div class="history-scroll"><table class="history-table"><thead><tr><th title="Scheduled recommendations are recorded immediately after sending">Sent / recorded</th><th>IPS</th><th>Issue</th><th>From</th><th>Recommended</th><th>Current engineer</th><th>Assignment</th></tr></thead><tbody id="history-body"></tbody></table></div>
+        <div class="empty" id="history-empty" hidden>No matching offload requests.</div>
+      </div>
     </section>
   </main>
+  <dialog id="submit-modal" aria-labelledby="submit-title">
+    <div class="modal-head"><h2 id="submit-title">Submit IPS for offload</h2><button class="modal-close" type="button" id="close-submit" aria-label="Close submission">&times;</button></div>
+    <form class="submit-form" id="submit-form">
+      <label for="submit-case">IPS number</label>
+      <input id="submit-case" name="case_number" type="text" inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20" autocomplete="off" required>
+      <button type="submit" id="submit-request">Submit offload request</button>
+      <p id="submit-status" role="status" aria-live="polite"></p>
+    </form>
+  </dialog>
   <dialog id="issue-modal" aria-labelledby="issue-title">
     <div class="modal-head"><h2 id="issue-title">Issues</h2><button class="modal-close" type="button" id="close-issues" aria-label="Close issue list">&times;</button></div>
-    <div class="modal-body"><table class="issue-table"><thead><tr><th>IPS case</th><th>Created</th><th>IPS title</th><th>IPS status</th><th>Jira ID</th><th>Jira summary</th><th>Jira status</th><th>Customer</th></tr></thead><tbody id="issue-body"></tbody></table></div>
+    <div id="offload-status" role="status" aria-live="polite"></div>
+    <div class="modal-body"><table class="issue-table"><thead><tr><th>IPS case</th><th>Created</th><th>IPS title</th><th>IPS status</th><th>Jira ID</th><th>Jira summary</th><th>Jira status</th><th>Customer</th><th>Offload</th></tr></thead><tbody id="issue-body"></tbody></table></div>
   </dialog>
   <script src="engineer_headshots.js"></script>
   <script>
@@ -101,9 +137,11 @@
     let groups = [];
     let currentData = { issues: [] };
     let currentView = 'active';
+    let historyData = { entries: [] };
     const viewLabel = () => currentView === 'active' ? 'currently active' : `created in ${currentData.year || new Date().getFullYear()}`;
 
     function render() {
+      if (currentView === 'history') { renderHistory(); return; }
       const data = currentData;
       const issues = data.issues.filter(issue => currentView === 'active' ? issue.active : issue.in_year);
       const byEngineer = new Map();
@@ -115,6 +153,34 @@
       document.querySelector('#engineer-total').textContent = groups.length;
       document.querySelector('#loaded-at').textContent = data.loaded_at ? new Date(data.loaded_at).toLocaleTimeString() : '-';
       const empty = document.querySelector('#empty'); empty.hidden = groups.length > 0; empty.textContent = `No ${viewLabel()} entries contain “field issue”.`;
+    }
+
+    function renderHistory() {
+      const month = document.querySelector('#history-month').value;
+      const search = document.querySelector('#history-search').value.trim().toLocaleLowerCase();
+      const localMonth = value => { const date = new Date(value); return Number.isNaN(date.valueOf()) ? '' : `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`; };
+      const entries = historyData.entries.filter(entry => localMonth(entry.sent_at || entry.requested_at) === month && [entry.case_number, entry.title, entry.source_engineer, entry.receiving_engineer, entry.current_engineer].some(value => String(value || '').toLocaleLowerCase().includes(search)));
+      const time = value => value ? new Date(value).toLocaleString() : 'Not recorded';
+      document.querySelector('#history-body').innerHTML = entries.map(entry => {
+        const state = entry.assigned_at ? `Assigned (observed ${time(entry.assigned_at)})` : !entry.current_engineer ? 'Unknown' : entry.current_engineer.trim().toLocaleLowerCase() === String(entry.source_engineer || '').trim().toLocaleLowerCase() ? 'Pending' : 'Different engineer';
+        return `<tr><td>${esc(time(entry.sent_at))}</td><td>${link(entry.case_number, entry.url)}</td><td>${esc(entry.title)}</td><td>${esc(entry.source_engineer)}</td><td>${esc(entry.receiving_engineer)}</td><td>${esc(entry.current_engineer || 'Unknown')}</td><td class="history-state">${esc(state)}</td></tr>`;
+      }).join('');
+      document.querySelector('#history-empty').hidden = entries.length > 0;
+    }
+
+    async function loadHistory() {
+      const status = document.querySelector('#status');
+      status.classList.remove('error'); status.textContent = 'Checking assignments...';
+      try {
+        const response = await fetch(`${API_BASE}/api/field-offload-history`, { cache: 'no-store' });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || `HTTP ${response.status}`);
+        historyData = data;
+        renderHistory();
+        status.textContent = 'Assignments checked';
+      } catch (error) {
+        status.classList.add('error'); status.textContent = `Unable to load offload history: ${error.message}`;
+      }
     }
 
     async function load() {
@@ -135,18 +201,69 @@
 
     function showIssues(group) {
       document.querySelector('#issue-title').textContent = `${group.engineer} · ${group.issues.length} field issue${group.issues.length === 1 ? '' : 's'} (${viewLabel()})`;
-      document.querySelector('#issue-body').innerHTML = group.issues.map(issue => `<tr><td class="id">${link(issue.ips_case_number, issue.ips_url)}</td><td class="id">${esc(issue.bug_created_date)}</td><td>${highlight(issue.ips_title)}</td><td>${esc(issue.ips_status)}</td><td class="id">${link(issue.jira_id, issue.jira_url)}</td><td>${highlight(issue.jira_summary)}</td><td>${esc(issue.jira_status)}</td><td>${esc(issue.customer)}</td></tr>`).join('');
+      document.querySelector('#offload-status').textContent = '';
+      document.querySelector('#issue-body').innerHTML = group.issues.map(issue => `<tr><td class="id">${link(issue.ips_case_number, issue.ips_url)}</td><td class="id">${esc(issue.bug_created_date)}</td><td>${highlight(issue.ips_title)}</td><td>${esc(issue.ips_status)}</td><td class="id">${link(issue.jira_id, issue.jira_url)}</td><td>${highlight(issue.jira_summary)}</td><td>${esc(issue.jira_status)}</td><td>${esc(issue.customer)}</td><td>${issue.active && /^\d+$/.test(issue.ips_case_number || '') ? `<button type="button" class="offload-button" data-case="${esc(issue.ips_case_number)}">Request offload</button>` : ''}</td></tr>`).join('');
       document.querySelector('#issue-modal').showModal();
     }
+
+    async function submitOffload(caseNumber) {
+      const response = await fetch(`${API_BASE}/api/field-issue-offload`, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({case_number:caseNumber}) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || `HTTP ${response.status}`);
+      return data;
+    }
+
+    document.querySelector('#open-submit').addEventListener('click', () => {
+      document.querySelector('#submit-status').textContent = '';
+      document.querySelector('#submit-status').classList.remove('error');
+      document.querySelector('#submit-modal').showModal();
+      document.querySelector('#submit-case').focus();
+    });
+    document.querySelector('#close-submit').addEventListener('click', () => document.querySelector('#submit-modal').close());
+    document.querySelector('#submit-form').addEventListener('submit', async event => {
+      event.preventDefault();
+      const button = document.querySelector('#submit-request'); const status = document.querySelector('#submit-status');
+      button.disabled = true; status.classList.remove('error'); status.textContent = 'Submitting offload request...';
+      try {
+        const data = await submitOffload(document.querySelector('#submit-case').value.trim());
+        status.textContent = `IPS ${data.case_number} requested for ${data.engineer}. Email sent.`;
+        document.querySelector('#submit-case').value = '';
+      } catch (error) {
+        status.classList.add('error'); status.textContent = error.message;
+      } finally { button.disabled = false; }
+    });
+
+    document.querySelector('#issue-body').addEventListener('click', async event => {
+      const button = event.target.closest('.offload-button');
+      if (!button || !confirm(`Submit IPS ${button.dataset.case} for offload?`)) return;
+      const status = document.querySelector('#offload-status');
+      button.disabled = true; status.classList.remove('error'); status.textContent = 'Submitting offload request...';
+      try {
+        const data = await submitOffload(button.dataset.case);
+        status.textContent = `IPS ${data.case_number} requested for ${data.engineer}. Email sent.`;
+        button.textContent = 'Requested';
+      } catch (error) {
+        status.classList.add('error'); status.textContent = error.message; button.disabled = false;
+      }
+    });
 
     document.querySelector('#engineer-body').addEventListener('click', event => { const button = event.target.closest('.count-button'); if (button) showIssues(groups[Number(button.dataset.index)]); });
     document.querySelector('#close-issues').addEventListener('click', () => document.querySelector('#issue-modal').close());
     document.querySelector('#issue-modal').addEventListener('click', event => { if (event.target === event.currentTarget) event.currentTarget.close(); });
-    document.querySelector('#refresh').addEventListener('click', load);
+    document.querySelector('#refresh').addEventListener('click', () => currentView === 'history' ? loadHistory() : load());
+    const now = new Date();
+    document.querySelector('#history-month').value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    document.querySelector('#history-month').addEventListener('input', renderHistory);
+    document.querySelector('#history-search').addEventListener('input', renderHistory);
     document.querySelectorAll('.view-toggle button').forEach(button => button.addEventListener('click', () => {
       currentView = button.dataset.view;
       document.querySelectorAll('.view-toggle button').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
-      render();
+      const isHistory = currentView === 'history';
+      document.querySelector('#engineer-table').hidden = isHistory;
+      document.querySelector('#empty').hidden = isHistory;
+      document.querySelector('#history-view').hidden = !isHistory;
+      document.querySelector('#panel-title').textContent = isHistory ? 'Offload history' : 'Issue count per engineer';
+      if (isHistory) loadHistory(); else { document.querySelector('#status').textContent = `Keyword: “${currentData.keyword || 'field issue'}”`; render(); }
     }));
     load();
   </script>

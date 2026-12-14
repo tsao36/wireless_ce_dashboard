@@ -5,7 +5,32 @@ from email.message import EmailMessage
 from pathlib import Path
 from unittest.mock import patch
 
+import loading_dashboard
 import prize_album_monitor as monitor
+
+
+class PrizeLikeTests(unittest.TestCase):
+    def test_voter_can_like_move_and_unlike(self):
+        with tempfile.TemporaryDirectory() as directory:
+            album_path = Path(directory) / "album.json"
+            likes_path = Path(directory) / "likes.json"
+            album_path.write_text(json.dumps({
+                "photo_ids": ["photo-one", "photo-two"],
+                "photo_urls": ["https://img/one", "https://img/two"],
+            }), encoding="utf-8")
+            voter = "browser-voter-1234"
+            with (
+                patch.object(loading_dashboard, "PRIZE_ALBUM_STATE_PATH", album_path),
+                patch.object(loading_dashboard, "PRIZE_LIKES_PATH", likes_path),
+            ):
+                first = loading_dashboard._save_prize_like("photo-one", voter)
+                self.assertEqual(first["like_counts"]["photo-one"], 1)
+                moved = loading_dashboard._save_prize_like("photo-two", voter)
+                self.assertEqual(moved["like_counts"]["photo-one"], 0)
+                self.assertEqual(moved["like_counts"]["photo-two"], 1)
+                removed = loading_dashboard._save_prize_like("photo-two", voter)
+                self.assertEqual(removed["liked_photo_id"], "")
+                self.assertEqual(removed["like_counts"]["photo-two"], 0)
 
 
 class PrizeAlbumMonitorTests(unittest.TestCase):

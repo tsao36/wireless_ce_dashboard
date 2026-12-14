@@ -3371,6 +3371,28 @@
       "trigger_groups": [
         "bt"
       ]
+    },
+    {
+      "created_at": "2026-12-04T03:25:48+00:00",
+      "status": "awaiting_source_transfer",
+      "table": "ips_jira_bugs_v2",
+      "trigger_reporter": "Sam Hsu",
+      "trigger_threshold": 15,
+      "trigger_count": 17.0,
+      "trigger_groups": [
+        "software"
+      ]
+    },
+    {
+      "created_at": "2026-12-04T03:25:48+00:00",
+      "status": "awaiting_source_transfer",
+      "table": "ips_jira_bugs_v2",
+      "trigger_reporter": "Steven1 Chen",
+      "trigger_threshold": 10,
+      "trigger_count": 11.0,
+      "trigger_groups": [
+        "bt"
+      ]
     }
   ]
 }

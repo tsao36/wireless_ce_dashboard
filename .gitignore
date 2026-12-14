@@ -8,6 +8,8 @@
 
 # Local internal team activity source workbook
 CFE work overview.xlsx
+.engineer_reviews/
+.loading_feedback/
 
 # Token cache
 .graph_msal_token_cache.json
@@ -25,6 +27,8 @@ logs/
 *.log
 team_loading_latest.json
 loading_history/
+field_issue_offload_history.json
+field_issue_offload_history.json.tmp
 issue history/
 cache/
 category_reviews/

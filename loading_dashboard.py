@@ -8,8 +8,11 @@ import csv
 import hashlib
 import html
 import json
+import math
 import os
 import re
+import sqlite3
+import smtplib
 import subprocess
 import sys
 import threading
@@ -17,7 +20,9 @@ import traceback
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import date, datetime, time, timedelta
+from email.message import EmailMessage
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -36,6 +41,8 @@ load_dotenv(ROOT / ".env", override=False)
 
 from APIs import Sherlock
 import issue_category_model as category_model
+from engineer_reviews import ConflictError, ReviewWorkspace, name_key
+from loading_feedback import invitation_context, save_response
 from handsfree_case_reader_handoff.case_domain_reader import (
     CaseDomainReader,
     customer_is_pending,
@@ -64,6 +71,9 @@ if not ACTIVITY_WORKBOOK_PATH.is_absolute():
 ACTIVITY_WORKBOOK_USER = os.environ.get("CFE_ACTIVITY_WORKBOOK_USER", "").strip()
 ACTIVITY_WORKBOOK_PASSWORD = os.environ.get("CFE_ACTIVITY_WORKBOOK_PASSWORD", "")
 ACTIVITY_WORKBOOK_URL = os.environ.get("CFE_ACTIVITY_WORKBOOK_URL", "").strip()
+REVIEW_DATA_PATH = ROOT / ".engineer_reviews"
+REVIEW_WORKSPACE = None
+REVIEW_INIT_LOCK = threading.Lock()
 ACTIVITY_CACHE: dict = {"key": None, "payload": None, "checked_at": 0.0, "refreshing": False}
 ACTIVITY_LOCK = threading.Lock()
 # Checking the workbook on the network share costs ~1s, so only look for changes this often.
@@ -98,10 +108,17 @@ RUN_RETURN_CODE: int | None = None
 LOADING_REFRESH_SECONDS = 600
 FIELD_ISSUE_TABLE = "ips_jira_bugs_v2"
 FIELD_ISSUE_KEYWORD = "field issue"
+FIELD_OFFLOAD_BUCKET = ROOT / "cache" / "field_issue_offload.sqlite3"
+FIELD_OFFLOAD_HISTORY = ROOT / "field_issue_offload_history.json"
+FIELD_OFFLOAD_HISTORY_LOCK = threading.Lock()
+SYSTEM_OFFLOAD_HISTORY = Path(os.environ.get("OFFLOAD_HISTORY_FILE", str(ROOT / "offload_reassignment_history.json")))
+if not SYSTEM_OFFLOAD_HISTORY.is_absolute():
+    SYSTEM_OFFLOAD_HISTORY = ROOT / SYSTEM_OFFLOAD_HISTORY
 TEAM_LOADING_TEST_TABLE = "ips_jira_bugs_v2"
 # Issues created before this year were never migrated to ips_jira_bugs_v2.
 LEGACY_ISSUE_TABLE = "ips_jira_bugs"
 LEGACY_ISSUE_CUTOFF_YEAR = 2026
+YEARLY_ISSUE_MIN_YEAR = 2023
 FIELD_ISSUE_DETAIL_COLUMNS = (
     "ips_case_number",
     "ips_title",
@@ -489,6 +506,212 @@ def _field_issue_text(value: object) -> str:
     return "" if text.upper() == "NA" else text
 
 
+def _select_field_issue_offload_receiver(rows: list[dict], source_engineer: str) -> dict:
+    from offload_reporter_issues import _groups_for_reporter, _is_always_excluded_reporter, _normalize_reporter
+
+    source = _normalize_reporter(source_engineer)
+    candidates = [
+        row for row in rows
+        if "wifi" in _groups_for_reporter(str(row.get("name") or ""))
+        and not _is_always_excluded_reporter(str(row.get("name") or ""))
+        and _normalize_reporter(str(row.get("name") or "")) != source
+        and row.get("weighted_loading_value") is not None
+        and math.isfinite(float(row["weighted_loading_value"]))
+    ]
+    if not candidates:
+        raise ValueError("No eligible Wi-Fi engineer with weighted loading is available.")
+    return min(candidates, key=lambda row: (float(row["weighted_loading_value"]), str(row["name"]).casefold()))
+
+
+def _submit_field_issue_offload(case_number: str, *, test_issue: dict | None = None) -> dict:
+    from offload_reporter_issues import _load_reporter_email_map, _normalize_reporter
+    from smtp_mailer import load_smtp_settings, require_sending_settings, send_messages
+
+    case_number = str(case_number or "").strip()
+    if test_issue is None:
+        if not re.fullmatch(r"[0-9]{1,20}", case_number):
+            raise ValueError("Enter a valid IPS number.")
+        case_number = str(int(case_number))
+        if case_number == "0":
+            raise ValueError("Enter a valid IPS number.")
+        issues = _load_field_issues(case_number=case_number)["issues"]
+        issue = next((item for item in issues if item.get("ips_case_number") == case_number and item.get("active")), None)
+        if not issue:
+            raise ValueError("This IPS was not found or is not active.")
+        test_only = False
+    else:
+        if not re.fullmatch(r"TEST-[0-9]{14}", case_number) or not test_issue.get("active"):
+            raise ValueError("Invalid mock IPS test request.")
+        issue = test_issue
+        test_only = True
+    url = str(issue.get("ips_url") or "").strip()
+    if urlparse(url).scheme.lower() != "https" or not urlparse(url).netloc:
+        raise ValueError("This IPS does not have a valid HTTPS link.")
+    title = str(issue.get("ips_title") or "").strip()
+    if not title:
+        raise ValueError("This IPS does not have a title.")
+
+    FIELD_OFFLOAD_BUCKET.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(FIELD_OFFLOAD_BUCKET, timeout=30)) as bucket, bucket:
+        bucket.execute("CREATE TABLE IF NOT EXISTS requests (case_number TEXT PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL, source_engineer TEXT NOT NULL, receiving_engineer TEXT NOT NULL, weighted_loading REAL NOT NULL, created_at TEXT NOT NULL, status TEXT NOT NULL)")
+        bucket.execute("BEGIN IMMEDIATE")
+        if "sent_at" not in {row[1] for row in bucket.execute("PRAGMA table_info(requests)")}:
+            bucket.execute("ALTER TABLE requests ADD COLUMN sent_at TEXT")
+        if bucket.execute("SELECT 1 FROM requests WHERE case_number = ? AND status IN ('sending', 'sent')", (case_number,)).fetchone():
+            raise ValueError("An offload request for this IPS has already been submitted.")
+        rows = _load_test_team_loading(include_wifi_roster=True)["rows"]
+        receiver = _select_field_issue_offload_receiver(rows, str(issue.get("engineer") or ""))
+        name = str(receiver["name"])
+        email = _load_reporter_email_map(str(ROOT / "recipients.json")).get(_normalize_reporter(name))
+        if not email:
+            raise ValueError(f"No email address is configured for {name}.")
+        settings = load_smtp_settings()
+        require_sending_settings(settings)
+        message = EmailMessage()
+        prefix = "TEST ONLY - " if test_only else ""
+        message["Subject"] = f"{prefix}Field issue offload request: IPS {case_number}"
+        message["From"] = settings["SMTP_FROM"]
+        message["To"] = email
+        message["Cc"] = "jonathan.tsao@intel.com"
+        test_notice = "TEST ONLY: This is a mock IPS notification. Do not attempt to assign this test ticket.\n\n" if test_only else ""
+        message.set_content(
+            f"{test_notice}Hi {name},\n\nPlease assign IPS {case_number} to yourself.\n\n"
+            f"IPS title: {title}\nIPS link: {url}\n\n"
+            "Please use the Handsfree service for triage.\n"
+        )
+        bucket.execute(
+            "INSERT OR REPLACE INTO requests (case_number, title, url, source_engineer, receiving_engineer, weighted_loading, created_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (case_number, title, url, str(issue.get("engineer") or ""), name,
+             float(receiver["weighted_loading_value"]), datetime.now().isoformat(timespec="seconds"), "sending"),
+        )
+        bucket.commit()
+        try:
+            failures = send_messages([message], settings)
+        except smtplib.SMTPAuthenticationError as exc:
+            bucket.execute("UPDATE requests SET status = 'failed' WHERE case_number = ?", (case_number,))
+            bucket.commit()
+            raise RuntimeError("SMTP authentication failed; no email was sent. Update server SMTP credentials before retrying.") from exc
+        except Exception as exc:
+            raise RuntimeError("Email delivery is uncertain. Contact Jonathan before submitting this IPS again.") from exc
+        if failures:
+            bucket.execute("UPDATE requests SET status = 'failed' WHERE case_number = ?", (case_number,))
+            bucket.commit()
+            raise RuntimeError("The email was rejected. Please try again.")
+        bucket.execute("UPDATE requests SET status = 'sent', sent_at = ? WHERE case_number = ?", (datetime.now().astimezone().isoformat(timespec="seconds"), case_number))
+        bucket.commit()
+        try:
+            _field_offload_history(refresh_assignments=False)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            print(f"[dashboard] Unable to update field offload history ({type(exc).__name__})")
+        return {"case_number": case_number, "engineer": name, "weighted_loading": receiver["weighted_loading_value"]}
+
+
+def _field_offload_history(*, refresh_assignments: bool = True) -> dict:
+    from offload_reporter_issues import _normalize_reporter, _owner_value_expr
+
+    with FIELD_OFFLOAD_HISTORY_LOCK:
+        if FIELD_OFFLOAD_HISTORY.exists():
+            saved = json.loads(FIELD_OFFLOAD_HISTORY.read_text(encoding="utf-8"))
+            if not isinstance(saved, dict) or not isinstance(saved.get("entries"), list):
+                raise ValueError("Invalid field offload history")
+            entries = saved["entries"]
+        else:
+            entries = []
+        by_key = {(entry.get("origin", "field"), entry["case_number"], entry["requested_at"], entry["receiving_engineer"]): entry for entry in entries}
+        if FIELD_OFFLOAD_BUCKET.exists():
+            with closing(sqlite3.connect(FIELD_OFFLOAD_BUCKET, timeout=30)) as bucket:
+                columns = {row[1] for row in bucket.execute("PRAGMA table_info(requests)")}
+                if columns:
+                    sent_column = "sent_at" if "sent_at" in columns else "NULL"
+                    rows = bucket.execute(
+                        f"SELECT case_number, title, url, source_engineer, receiving_engineer, weighted_loading, created_at, {sent_column} FROM requests WHERE status = 'sent'"
+                    ).fetchall()
+                    for case, title, url, source, receiver, loading, requested, sent in rows:
+                        if not str(case).isdigit():
+                            continue
+                        key = ("field", str(case), requested, receiver)
+                        if key not in by_key:
+                            entry = {"case_number": str(case), "title": title, "url": url, "source_engineer": source,
+                                     "receiving_engineer": receiver, "weighted_loading": loading,
+                                     "requested_at": requested, "sent_at": sent or "", "assigned_at": ""}
+                            entries.append(entry)
+                            by_key[key] = entry
+                        elif sent:
+                            by_key[key]["sent_at"] = sent
+
+        if SYSTEM_OFFLOAD_HISTORY.exists():
+            automatic = json.loads(SYSTEM_OFFLOAD_HISTORY.read_text(encoding="utf-8"))
+            for item in automatic.get("entries", []):
+                if not isinstance(item, dict):
+                    continue
+                case = str(item.get("ips_case_number") or "").strip()
+                receiver = str(item.get("receiving_reporter") or "").strip()
+                requested = str(item.get("created_at") or "").strip()
+                table = str(item.get("table") or "")
+                if not case.isdigit() or int(case) == 0 or not receiver or not requested or table not in {FIELD_ISSUE_TABLE, LEGACY_ISSUE_TABLE}:
+                    continue
+                key = ("system", case, requested, receiver)
+                if key not in by_key:
+                    entry = {"origin": "system", "case_number": case, "title": str(item.get("issue_title") or ""),
+                             "url": "", "source_engineer": str(item.get("overloaded_reporter") or ""),
+                             "receiving_engineer": receiver, "requested_at": requested, "sent_at": requested,
+                             "assigned_at": str(item.get("realized_at") or ""), "source_table": table}
+                    entries.append(entry)
+                    by_key[key] = entry
+                elif item.get("realized_at") and not by_key[key].get("assigned_at"):
+                    by_key[key]["assigned_at"] = item["realized_at"]
+
+        if refresh_assignments and entries:
+            db = Sherlock.PostgresCustomerEngineeringDb
+            connection = psycopg2.connect(dbname=db.database, user=db.user, password=db.password,
+                                          host=db.host, port=db.port, connect_timeout=10)
+            try:
+                with connection.cursor() as cursor:
+                    owners: dict[tuple[str, str], set[str]] = {}
+                    for table in (FIELD_ISSUE_TABLE, LEGACY_ISSUE_TABLE):
+                        cases = list({entry["case_number"] for entry in entries if entry.get("source_table", FIELD_ISSUE_TABLE) == table})
+                        if not cases:
+                            continue
+                        cursor.execute("SELECT column_name FROM information_schema.columns WHERE table_name = %s AND table_schema = ANY(current_schemas(false))", (table,))
+                        columns = {row[0] for row in cursor.fetchall()}
+                        cursor.execute(sql.SQL("SELECT ips_case_number::text, {} FROM {} WHERE ips_case_number::text = ANY(%s)").format(sql.SQL(_owner_value_expr(columns)), sql.Identifier(table)), (cases,))
+                        for case, engineer in cursor.fetchall():
+                            owner = _field_issue_text(engineer)
+                            if owner:
+                                owners.setdefault((table, str(case)), set()).add(owner)
+            finally:
+                connection.close()
+            checked_at = datetime.now().astimezone().isoformat(timespec="seconds")
+            for entry in entries:
+                current = owners.get((entry.get("source_table", FIELD_ISSUE_TABLE), entry["case_number"]), set())
+                entry["current_engineer"] = next(iter(current)) if len(current) == 1 else ""
+                entry["checked_at"] = checked_at
+                if len(current) == 1 and any(_normalize_reporter(name) == _normalize_reporter(entry["receiving_engineer"]) for name in current):
+                    entry["assigned_at"] = entry.get("assigned_at") or checked_at
+
+        entries.sort(key=lambda entry: entry.get("sent_at") or entry["requested_at"], reverse=True)
+        if entries:
+            FIELD_OFFLOAD_HISTORY.parent.mkdir(parents=True, exist_ok=True)
+            temp_path = FIELD_OFFLOAD_HISTORY.with_suffix(".json.tmp")
+            temp_path.write_text(json.dumps({"entries": entries}, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(temp_path, FIELD_OFFLOAD_HISTORY)
+        return {"entries": entries}
+
+
+def _send_mock_field_issue_offload_test() -> dict:
+    case_number = f"TEST-{datetime.now():%Y%m%d%H%M%S}"
+    return _submit_field_issue_offload(
+        case_number,
+        test_issue={
+            "ips_case_number": case_number,
+            "active": True,
+            "engineer": "TEST ONLY",
+            "ips_title": "TEST ONLY - Mock field issue offload notification",
+            "ips_url": f"https://ips.example.invalid/{case_number}",
+        },
+    )
+
+
 def _field_issue_active_expr(available: set[str]) -> str:
     def status(column: str) -> str:
         if column not in available:
@@ -514,7 +737,7 @@ def _field_issue_active_expr(available: set[str]) -> str:
     )
 
 
-def _load_field_issues() -> dict:
+def _load_field_issues(*, case_number: str | None = None) -> dict:
     db = Sherlock.PostgresCustomerEngineeringDb
     connection = psycopg2.connect(
         dbname=db.database, user=db.user, password=db.password, host=db.host, port=db.port, connect_timeout=10
@@ -529,17 +752,20 @@ def _load_field_issues() -> dict:
             available = {row[0] for row in cursor.fetchall()}
             columns = ["engineer", *(name for name in FIELD_ISSUE_DETAIL_COLUMNS if name in available)]
             pattern = f"%{FIELD_ISSUE_KEYWORD}%"
+            condition = sql.SQL("ips_case_number::text = %s") if case_number else sql.SQL("ips_title::text ILIKE %s OR jira_summary::text ILIKE %s")
+            parameters = (case_number,) if case_number else (pattern, pattern)
             # bug_created_date mirrors vw_issues, which maps it to ips_created_date.
             cursor.execute(
                 sql.SQL(
                     "SELECT {columns}, {active} AS is_active, ips_created_date AS bug_created_date FROM {table} "
-                    "WHERE ips_title::text ILIKE %s OR jira_summary::text ILIKE %s"
+                    "WHERE {condition}"
                 ).format(
                     columns=sql.SQL(", ").join(map(sql.Identifier, columns)),
                     active=sql.SQL(_field_issue_active_expr(available)),
                     table=sql.Identifier(FIELD_ISSUE_TABLE),
+                    condition=condition,
                 ),
-                (pattern, pattern),
+                parameters,
             )
             rows = cursor.fetchall()
     finally:
@@ -579,10 +805,9 @@ def _yearly_weighted_loading(
         if "config" not in shared_resources:
             try:
                 shared_resources["config"] = (
-                    {},
+                    category_model.load_category_model(str(CATEGORY_MODEL_PATH)),
                     category_model.load_weight_map(str(WEIGHT_MAP_PATH)),
                 )
-                shared_resources["case_reader_predictions"] = _case_reader_only_predictions()
             except Exception as exc:
                 shared_resources["error"] = exc
                 raise
@@ -594,8 +819,21 @@ def _yearly_weighted_loading(
             category_weights=category_weights,
             category_technology_weights=technology_weights,
             default_weight=default_weight,
-            case_reader_predictions=shared_resources["case_reader_predictions"],
+            category_overrides=_reviewed_category_overrides(),
+            use_llm=False,
         )
+        if group_field == "engineer":
+            shared_resources["reader_comparisons"] = [{
+                "engineer": row["group_name"],
+                "source_type": row["source_type"],
+                "ips_case_number": row.get("ips_case_number", ""),
+                "jira_id": row.get("jira_id", ""),
+                "ips_title": row.get("title", ""),
+                "category": row.get("predicted_human_category", ""),
+                "category_method": row.get("category_method", ""),
+                "category_reason": row.get("category_reason", ""),
+                "category_confidence": row.get("category_confidence"),
+            } for row in classified]
         weighted_by_group: dict[str, float] = {}
         for row in annual_rows:
             weight = 1.0 if row["source_type"] == "hsd" else 0.0
@@ -605,11 +843,15 @@ def _yearly_weighted_loading(
         for row in classified:
             key = row["group_name"].casefold()
             weighted_by_group[key] = weighted_by_group.get(key, 0.0) + float(row.get("issue_weight") or 0.0)
-        pending = sum(row["category_method"] == "Case Reader pending" for row in classified)
-        note = f"{pending} issues await a mapped Case Reader decision and are excluded from weighted loading." if pending else ""
-        return {key: round(value, 2) for key, value in weighted_by_group.items()}, note
+        return {key: round(value, 2) for key, value in weighted_by_group.items()}, ""
     except Exception as exc:
-        return {}, f"Case Reader weighting unavailable ({type(exc).__name__}); weighted loading is incomplete."
+        counts: dict[str, float] = {}
+        for row in annual_rows:
+            key = row["group_name"].casefold()
+            counts[key] = counts.get(key, 0.0) + 1.0
+        return {key: round(value, 2) for key, value in counts.items()}, (
+            f"Category weighting unavailable; showing annual issue counts ({type(exc).__name__})."
+        )
 
 
 def _yearly_bug_created_date_sql(available: set[str]):
@@ -678,6 +920,8 @@ def _load_yearly_issues(
 ) -> dict:
     if source_table not in {FIELD_ISSUE_TABLE, TEAM_LOADING_TEST_TABLE}:
         raise ValueError("Unsupported issue source table")
+    if selected_year is not None and selected_year < YEARLY_ISSUE_MIN_YEAR:
+        selected_year = None
     connection, pooled_connection = _yearly_db_connection()
     try:
         with connection.cursor() as cursor:
@@ -726,7 +970,7 @@ def _load_yearly_issues(
                     tuple(year_query_tables),
                 )
                 for table_name, issue_year in cursor.fetchall():
-                    if issue_year is None:
+                    if issue_year is None or int(issue_year) < YEARLY_ISSUE_MIN_YEAR:
                         continue
                     is_legacy_year = int(issue_year) < LEGACY_ISSUE_CUTOFF_YEAR
                     if use_legacy and is_legacy_year != (table_name == LEGACY_ISSUE_TABLE):
@@ -776,6 +1020,8 @@ def _load_yearly_issues(
     customer_loading, customer_note = _yearly_weighted_loading(
         oem_records, "customer", selected_year, weighting_resources
     )
+    reader_comparisons = weighting_resources.get("reader_comparisons", [])
+    _attach_team_loading_ownership([{"issue_details": reader_comparisons}])
     for row in engineers["groups"]:
         row["weighted_loading"] = engineer_loading.get(row["name"].casefold(), 0.0)
     engineers["total"]["weighted_loading"] = round(sum(engineer_loading.values()), 2)
@@ -788,6 +1034,7 @@ def _load_yearly_issues(
         "years": years,
         "engineers": engineers,
         "customers": customers,
+        "case_reader_comparisons": reader_comparisons,
         "turnaround_records": turnaround_issue_records(records)
         if set(TURNAROUND_DURATION_FIELDS).issubset(available)
         else [],
@@ -832,6 +1079,14 @@ def _team_loading_model_config() -> tuple[dict, tuple[dict, dict, float]] | None
 
 def _attach_team_loading_ownership(rows: list[dict]) -> list[dict]:
     reader_predictions = dict(_case_reader_payload()["predictions"])
+    reader_comparisons = _case_reader_only_predictions()
+    for key, prediction in reader_predictions.items():
+        if not isinstance(prediction, dict) or prediction.get("refined") is True:
+            continue
+        raw_key = str(key or "").strip()
+        normalized_key = raw_key.lstrip("0") if raw_key.isdigit() else raw_key.upper()
+        if normalized_key:
+            reader_comparisons[normalized_key] = prediction
     disk_predictions = _read_json(CASE_READER_CACHE_PATH)
     for key, prediction in disk_predictions.items():
         if key not in reader_predictions:
@@ -841,6 +1096,16 @@ def _attach_team_loading_ownership(rows: list[dict]) -> list[dict]:
         for issue in row.get("issue_details") or []:
             ips_case_number = str(issue.get("ips_case_number") or "").strip()
             jira_id = str(issue.get("jira_id") or "").strip()
+            comparison = reader_comparisons.get(category_model.category_override_key(issue)) or {}
+            if issue.get("source_type") != "hsd" and (comparison.get("category") or comparison.get("domain")):
+                issue["case_reader"] = {
+                    "category": str(comparison.get("category") or "").strip(),
+                    "domain": str(comparison.get("domain") or "").strip(),
+                    "subcategory": str(comparison.get("subcategory") or "").strip(),
+                    "reasoning": str(comparison.get("reasoning") or "").strip(),
+                    "evidence": [str(item).strip() for item in (comparison.get("evidence") or []) if isinstance(item, str) and item.strip()],
+                    "confidence": comparison.get("confidence"),
+                }
             prediction = reader_predictions.get(ips_case_number) or reader_predictions.get(jira_id) or {}
             ownership_source = "case_reader" if prediction else ""
             if not ips_case_number and str(prediction.get("action_owner") or "").strip() in {"", "unknown"}:
@@ -951,7 +1216,7 @@ def _team_loading_case_reader_queue(base_queue: dict[str, dict], rows: list[dict
             case_number = str(issue.get("ips_case_number") or "").strip()
             jira_id = str(issue.get("jira_id") or "").strip()
             issue_key = case_number or jira_id
-            if not issue_key or issue_key in queue or issue.get("source_type") == "hsd":
+            if not issue_key or issue_key in queue or issue.get("source_type") == "hsd" or issue.get("is_stale"):
                 continue
             queue[issue_key] = {
                 "ips_case_number": case_number,
@@ -980,12 +1245,14 @@ def _case_reader_queue_for_weight_rows(rows: list[dict]) -> dict[str, dict]:
     return _team_loading_case_reader_queue({}, [{"issue_details": issues}])
 
 
-def _load_test_team_loading() -> dict:
+def _load_test_team_loading(*, include_wifi_roster: bool = False) -> dict:
     from offload_reporter_issues import (
+        ALLOWED_REPORTERS,
         DbConnector,
         _build_combined_trial_table_data,
         _build_weighted_summary,
         _get_reporter_current_breakdown,
+        _groups_for_reporter,
         _load_weight_category_display_order,
         _validate_table_name,
     )
@@ -1001,7 +1268,7 @@ def _load_test_team_loading() -> dict:
         weighted_category_rows: list = []
         issue_details_by_reporter: dict = {}
         if breakdown:
-            model_config = ({}, category_model.load_weight_map(str(WEIGHT_MAP_PATH)))
+            model_config = _team_loading_model_config()
             weighted_summary, weighted_category_rows, issue_details_by_reporter = _build_weighted_summary(
                 db,
                 table_name,
@@ -1009,8 +1276,12 @@ def _load_test_team_loading() -> dict:
                 model_path=str(ROOT / "models" / "issue_category_model.joblib"),
                 weight_map_path=str(WEIGHT_MAP_PATH),
                 model_config=model_config,
-                case_reader_predictions=_case_reader_only_predictions(),
+                category_overrides=_reviewed_category_overrides(),
+                use_llm=False,
+                include_stale_linked=True,
             )
+            if include_wifi_roster and not weighted_summary:
+                raise ValueError("Weighted loading is unavailable. Please try again later.")
         category_order = _load_weight_category_display_order(str(WEIGHT_MAP_PATH))
         categories, rows = _build_combined_trial_table_data(
             breakdown,
@@ -1018,7 +1289,7 @@ def _load_test_team_loading() -> dict:
             weighted_category_rows,
             preferred_categories=category_order,
             issue_details_by_reporter=issue_details_by_reporter,
-            required_reporters=["Sam Hsu"],
+            required_reporters=["Sam Hsu"] + ([name for name in ALLOWED_REPORTERS if "wifi" in _groups_for_reporter(name)] if include_wifi_roster else []),
         )
     finally:
         db.close()
@@ -2628,21 +2899,42 @@ def _save_category_review(payload: dict) -> dict:
     }
 
 
+def _review_workspace() -> ReviewWorkspace:
+    global REVIEW_WORKSPACE
+    with REVIEW_INIT_LOCK:
+        if REVIEW_WORKSPACE is None:
+            REVIEW_WORKSPACE = ReviewWorkspace(REVIEW_DATA_PATH, _ensure_activity_workbook, ACTIVITY_WORKBOOK_PATH)
+    return REVIEW_WORKSPACE
+
+
 class LoadingDashboardHandler(SimpleHTTPRequestHandler):
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
         requested_path = Path(self.translate_path(self.path)).resolve()
+        if requested_path == REVIEW_DATA_PATH.resolve() or REVIEW_DATA_PATH.resolve() in requested_path.parents:
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
         # Never serve dotfiles such as .env (DB credentials) or .venv.
-        if requested_path in BLOCKED_STATIC_PATHS or any(
+        is_offload_bucket = requested_path.parent == FIELD_OFFLOAD_BUCKET.parent.resolve() and requested_path.name.startswith(FIELD_OFFLOAD_BUCKET.name)
+        if requested_path in BLOCKED_STATIC_PATHS or requested_path in {FIELD_OFFLOAD_HISTORY.resolve(), FIELD_OFFLOAD_HISTORY.with_suffix(".json.tmp").resolve()} or is_offload_bucket or any(
             part.startswith(".") for part in unquote(parsed.path).split("/")
         ):
             self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        if parsed.path == "/api/engineer-review":
+            self._engineer_review_request()
             return
         if parsed.path == "/api/activity":
             self._send_activity(parse_qs(parsed.query).get("refresh", ["0"])[0] == "1")
             return
         if parsed.path == "/api/field-issues":
             self._send_field_issues()
+            return
+        if parsed.path == "/api/field-offload-history":
+            try:
+                self._send_json(_field_offload_history())
+            except (OSError, ValueError, sqlite3.Error, psycopg2.Error) as exc:
+                self._send_json({"message": f"Unable to load offload history ({type(exc).__name__})."}, HTTPStatus.BAD_GATEWAY)
             return
         if parsed.path == "/api/yearly-issues":
             query = parse_qs(parsed.query)
@@ -2697,6 +2989,15 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
+        if parsed.path in {"/api/loading-feedback/context", "/api/loading-feedback/respond"}:
+            self._loading_feedback_request(parsed.path.endswith("/respond"))
+            return
+        if parsed.path in {"/api/engineer-review/task", "/api/engineer-review/goal", "/api/engineer-review/review"}:
+            self._engineer_review_request(parsed.path.rsplit("/", 1)[-1])
+            return
+        if parsed.path == "/api/field-issue-offload":
+            self._submit_field_issue_offload()
+            return
         if parsed.path == "/api/prize-refresh":
             self._refresh_prize_photos()
             return
@@ -2717,6 +3018,27 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
             return
         self.send_error(HTTPStatus.NOT_FOUND)
 
+    def _loading_feedback_request(self, submit: bool) -> None:
+        try:
+            if self.headers.get("Sec-Fetch-Site", "") in {"same-site", "cross-site"}:
+                self._send_json({"message": "Use the response form on this dashboard."}, HTTPStatus.FORBIDDEN)
+                return
+            if self.headers.get_content_type() != "application/json":
+                raise ValueError("Send responses as JSON.")
+            length = int(self.headers.get("Content-Length") or 0)
+            if not 0 < length <= 8192:
+                raise ValueError("Invalid request size.")
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError("Invalid response.")
+            token = payload.get("token")
+            result = save_response(token, payload.get("reason"), payload.get("comment", "")) if submit else invitation_context(token)
+            self._send_json(result)
+        except (ValueError, UnicodeError) as exc:
+            self._send_json({"message": str(exc)}, HTTPStatus.BAD_REQUEST)
+        except OSError:
+            self._send_json({"message": "Unable to save or load your response. Please try again."}, HTTPStatus.INTERNAL_SERVER_ERROR)
+
     def do_OPTIONS(self) -> None:
         self.send_response(HTTPStatus.NO_CONTENT)
         self._add_cors_headers()
@@ -2724,6 +3046,59 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    def _engineer_review_request(self, operation: str = "") -> None:
+        try:
+            store = _review_workspace()
+            authorization = self.headers.get("Authorization", "")
+            if not authorization.startswith("Bearer ") or not store.authorized(authorization[7:]):
+                self._send_json({"message": "Manager access required. Unlock the review workspace."}, HTTPStatus.UNAUTHORIZED)
+                return
+            origin = self.headers.get("Origin")
+            fetch_site = self.headers.get("Sec-Fetch-Site", "")
+            if fetch_site in {"same-site", "cross-site"} or (origin and fetch_site != "same-origin"):
+                self._send_json({"message": "Review requests must come from this dashboard."}, HTTPStatus.FORBIDDEN)
+                return
+            if not operation:
+                engineer = parse_qs(urlparse(self.path).query).get("engineer", [""])[0]
+                self._send_json(store.read(engineer))
+                return
+            if self.headers.get_content_type() != "application/json":
+                raise ValueError("Send review updates as JSON.")
+            length = int(self.headers.get("Content-Length") or 0)
+            if not 0 < length <= 65536:
+                raise ValueError("Request must be between 1 and 65536 bytes.")
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            if not isinstance(payload, dict) or not isinstance(payload.get("engineer"), str) or not isinstance(payload.get("record"), dict):
+                raise ValueError("Engineer and record are required.")
+            engineer, record = payload["engineer"], payload["record"]
+            if operation == "task":
+                result = store.save_task(engineer, record, payload.get("revision", ""))
+                with ACTIVITY_LOCK:
+                    ACTIVITY_CACHE.update(key=None, payload=None, checked_at=0.0)
+            else:
+                workload = None
+                if operation == "review":
+                    rows = _load_test_team_loading().get("rows", [])
+                    member = next((row for row in rows if name_key(row.get("name", "")) == name_key(engineer)), {})
+                    active_ips = member.get("active_uips", max(0, int(member.get("uips", 0)) - int(member.get("stale_ips", 0)) - int(member.get("close_pending", 0))))
+                    active_hsd = member.get("active_hsd", max(0, int(member.get("uhsd", 0)) - int(member.get("stale_hsd", 0))))
+                    workload = {"issue_count": int(active_ips) + int(active_hsd) + int(member.get("jira", 0)),
+                                "weighted": float(member.get("weighted_loading_value", 0)),
+                                "issues": [issue for issue in member.get("issue_details", []) if not issue.get("is_stale")]}
+                result = store.save_record(engineer, operation, record, workload)
+            self._send_json(result)
+        except ConflictError as exc:
+            self._send_json({"message": str(exc), "conflict": True}, HTTPStatus.CONFLICT)
+        except (ValueError, UnicodeDecodeError, TypeError) as exc:
+            self._send_json({"message": str(exc)}, HTTPStatus.BAD_REQUEST)
+        except PermissionError:
+            self._send_json({"message": "Workbook is locked by Excel or the service account cannot write to the source share. Close Excel and retry."}, HTTPStatus.LOCKED)
+        except OSError:
+            self._send_json({"message": "Source workbook or protected review storage is unavailable. No successful write-back was confirmed."}, HTTPStatus.SERVICE_UNAVAILABLE)
+        except Exception as exc:
+            print(f"[dashboard] Engineer review failed ({type(exc).__name__}).")
+            self._send_json({"message": "Review operation failed. Reload to verify current state before retrying."}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
     def _save_prize_like(self) -> None:
         length = int(self.headers.get("Content-Length") or 0)
@@ -2746,6 +3121,25 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
             self._send_json({**_prize_photo_payload(), **result})
         except Exception as exc:
             self._send_json({"message": f"Prize album refresh failed ({type(exc).__name__})."}, HTTPStatus.BAD_GATEWAY)
+
+    def _submit_field_issue_offload(self) -> None:
+        origin = self.headers.get("Origin")
+        fetch_site = self.headers.get("Sec-Fetch-Site", "")
+        if (origin and fetch_site != "same-origin") or fetch_site in {"same-site", "cross-site"} or self.headers.get_content_type() != "application/json":
+            self._send_json({"message": "Invalid request origin or content type."}, HTTPStatus.FORBIDDEN)
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            if not 0 < length <= 4096:
+                raise ValueError("Invalid request body.")
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            if not isinstance(payload, dict) or not isinstance(payload.get("case_number"), str):
+                raise ValueError("Enter a valid IPS number.")
+            self._send_json(_submit_field_issue_offload(payload["case_number"]))
+        except (ValueError, UnicodeDecodeError, RuntimeError) as exc:
+            self._send_json({"message": str(exc)}, HTTPStatus.BAD_REQUEST)
+        except Exception as exc:
+            self._send_json({"message": f"Unable to submit offload request ({type(exc).__name__})."}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
     def _add_cors_headers(self) -> None:
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -3065,6 +3459,10 @@ def _refresh_loading_periodically(stop: threading.Event) -> None:
             _start_snapshot_refresh()
         except Exception as exc:
             print(f"[dashboard] Unable to start loading refresh ({type(exc).__name__}); retrying in 10 minutes.")
+        try:
+            _field_offload_history()
+        except Exception as exc:
+            print(f"[dashboard] Unable to refresh field offload history ({type(exc).__name__}); retrying in 10 minutes.")
         try:
             if os.environ.get("PRIZE_MONITOR_ENABLED", "1").strip().casefold() in {"1", "true", "yes"}:
                 from prize_album_monitor import check_for_updates

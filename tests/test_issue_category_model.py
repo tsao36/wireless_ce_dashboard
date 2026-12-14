@@ -5,6 +5,18 @@ import issue_category_model
 
 
 class PredictedCategoryNormalizationTests(unittest.TestCase):
+    def test_loading_can_disable_llm_backend(self):
+        with (patch.object(issue_category_model, "_PREDICT_BACKEND", "llm"),
+              patch.object(issue_category_model, "_llm_predict_category", side_effect=AssertionError("LLM called")),
+              patch.object(issue_category_model, "_predict_with_confidence", return_value=("Connectivity", 0.9))):
+            result = issue_category_model.classify_and_weight_rows(
+                [{"title": "Generic symptom", "technology": "WiFi"}],
+                model_bundle={"pipeline": object()}, category_weights={},
+                category_technology_weights={}, default_weight=1.0, use_llm=False,
+            )
+        self.assertEqual(result[0]["predicted_human_category"], "Connectivity")
+        self.assertEqual(result[0]["category_method"], "Machine learning")
+
     def test_case_reader_only_never_uses_rules_models_or_human_overrides(self):
         with patch.object(issue_category_model, "classify_issue_title", side_effect=AssertionError("unexpected classifier")):
             result = issue_category_model.classify_and_weight_rows(

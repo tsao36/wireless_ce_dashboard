@@ -104,6 +104,13 @@ class NotificationTemplateTests(unittest.TestCase):
         self.assertIn("Issue IPS 1033992 / WIFI-972814", message.get_body(("plain",)).get_content())
         self.assertIn('class="card"', message.get_body(("html",)).get_content())
 
+    def test_feedback_link_is_in_both_email_alternatives(self):
+        item = issue()
+        item["links"]["feedback"] = "https://example.com/loading-feedback.html#token"
+        message = build_notification_message({"issues": [item]}, ["engineer@example.com"], sender="monitor@example.com")
+        self.assertIn("https://example.com/loading-feedback.html#token", message.get_body(("plain",)).get_content())
+        self.assertIn('href="https://example.com/loading-feedback.html#token"', message.get_body(("html",)).get_content())
+
 
 if __name__ == "__main__":
     unittest.main()

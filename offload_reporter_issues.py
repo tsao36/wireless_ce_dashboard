@@ -84,6 +84,7 @@ ALLOWED_REPORTERS = [
     "Johnsonx Su",
     "Xihaox Yang",
     "Henryx Su",
+    "Sam Hsu",
     "Bingyue Sun",
     "Bing Chang",
     "Leaweix Chen",
@@ -131,6 +132,10 @@ BT_GROUP_REPORTERS = {
     "brenton wu",
 }
 
+SOFTWARE_GROUP_REPORTERS = {
+    "sam hsu",
+}
+
 
 def _groups_for_reporter(reporter: str) -> set[str]:
     groups: set[str] = set()
@@ -139,6 +144,8 @@ def _groups_for_reporter(reporter: str) -> set[str]:
         groups.add("wifi")
     if norm in BT_GROUP_REPORTERS:
         groups.add("bt")
+    if norm in SOFTWARE_GROUP_REPORTERS:
+        groups.add("software")
     return groups
 
 
@@ -1708,14 +1715,7 @@ def _debug_case_details(db: DbConnector, table: str, case_number: str, *, includ
         stale_cond = "FALSE"
 
     if ips_sub_status_expr:
-        close_pending_cond = f"{ips_sub_status_expr} = 'close-pending'"
-        if _has(columns, "ips_jira_promo_status"):
-            close_pending_cond = (
-                f"{ips_case_valid_cond} AND {close_pending_cond} AND "
-                "UPPER(TRIM(ips_jira_promo_status)) IN ('NOT YET PROMOTED', 'FAILED')"
-            )
-        else:
-            close_pending_cond = f"{ips_case_valid_cond} AND {close_pending_cond}"
+        close_pending_cond = f"{ips_case_valid_cond} AND {ips_sub_status_expr} = 'close-pending'"
     else:
         close_pending_cond = "FALSE"
 
@@ -2170,7 +2170,18 @@ def _build_combined_trial_table_data(
     weighted_category_rows: List[Dict[str, Any]],
     preferred_categories: Optional[List[str]] = None,
     issue_details_by_reporter: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+    required_reporters: Optional[List[str]] = None,
 ) -> Tuple[List[str], List[Dict[str, Any]]]:
+    breakdown_rows = list(breakdown_rows)
+    existing_reporters = {
+        _normalize_reporter(str(row.get("reporter") or "")) for row in breakdown_rows
+    }
+    for reporter in required_reporters or []:
+        reporter_norm = _normalize_reporter(reporter)
+        if reporter_norm and reporter_norm not in existing_reporters:
+            breakdown_rows.append({"reporter": str(reporter).strip()})
+            existing_reporters.add(reporter_norm)
+
     category_by_reporter: Dict[str, Dict[str, int]] = {}
     technology_by_reporter: Dict[str, Dict[str, int]] = {}
     all_categories: set[str] = set()
@@ -2303,6 +2314,7 @@ def _get_unpromoted_ips_rows_for_weighting(
     filter_allowed: bool = True,
     include_jira: bool = False,
     include_hsd: bool = False,
+    include_stale_linked: bool = False,
     count_profile: str = "offload",
 ) -> List[Dict[str, Any]]:
     columns = _get_table_columns(db, table)
@@ -2342,14 +2354,7 @@ def _get_unpromoted_ips_rows_for_weighting(
     unpromoted_ips_cond = f"({unpromoted_ips_cond}) AND ({_ips_without_jira_link_expr(columns)})"
 
     if ips_sub_status_expr:
-        close_pending_cond = f"{ips_sub_status_expr} = 'close-pending'"
-        if _has(columns, "ips_jira_promo_status"):
-            close_pending_cond = (
-                f"{ips_case_valid_cond} AND {close_pending_cond} "
-                "AND UPPER(TRIM(ips_jira_promo_status)) IN ('NOT YET PROMOTED', 'FAILED')"
-            )
-        else:
-            close_pending_cond = f"{ips_case_valid_cond} AND {close_pending_cond}"
+        close_pending_cond = f"{ips_case_valid_cond} AND {ips_sub_status_expr} = 'close-pending'"
     else:
         close_pending_cond = "FALSE"
 
@@ -2488,7 +2493,8 @@ def _get_unpromoted_ips_rows_for_weighting(
             reporter,
             ips_case_number::text AS issue_key,
             MAX(ips_case_number_display) AS ips_case_number,
-            MAX(hsd_id::text) AS hsd_id,
+            COALESCE(MAX(hsd_id::text), ips_hsd_ids[1]) AS hsd_id,
+            ips_hsd_ids AS hsd_ids,
             MAX(jira_id::text) AS jira_id,
             MAX(COALESCE(ips_url::text, '')) AS ips_url,
             MAX(ips_issue_created_date) AS created,
@@ -2505,11 +2511,11 @@ def _get_unpromoted_ips_rows_for_weighting(
         FROM normalized
         WHERE reporter IS NOT NULL
           AND is_unpromoted_ips
-                    AND COALESCE(is_stale, FALSE) = FALSE
+                    AND (COALESCE(is_stale, FALSE) = FALSE OR ({'TRUE' if include_stale_linked else 'FALSE'} AND cardinality(ips_hsd_ids) > 0))
                     AND COALESCE(is_close_pending, FALSE) = FALSE
           AND ips_case_number IS NOT NULL
           {"AND LOWER(reporter) = ANY(" + allowed_reporters_array + ")" if allowed_reporters_array != "NULL" else ""}
-        GROUP BY reporter, ips_case_number
+        GROUP BY reporter, ips_case_number, ips_hsd_ids
     """
 
     jira_select = f"""
@@ -2517,7 +2523,8 @@ def _get_unpromoted_ips_rows_for_weighting(
             reporter,
             jira_id::text AS issue_key,
             MAX(ips_case_number_display) AS ips_case_number,
-            MAX(hsd_id::text) AS hsd_id,
+            COALESCE(MAX(hsd_id::text), jira_hsd_ids[1]) AS hsd_id,
+            jira_hsd_ids AS hsd_ids,
             MAX(jira_id::text) AS jira_id,
             MAX(COALESCE(ips_url::text, '')) AS ips_url,
             MAX(jira_issue_created_date) AS created,
@@ -2536,7 +2543,7 @@ def _get_unpromoted_ips_rows_for_weighting(
           AND jira_id IS NOT NULL
                     AND is_jira = 1
           {"AND LOWER(reporter) = ANY(" + allowed_reporters_array + ")" if allowed_reporters_array != "NULL" else ""}
-        GROUP BY reporter, jira_id
+        GROUP BY reporter, jira_id, jira_hsd_ids
     """
 
     hsd_select = f"""
@@ -2545,6 +2552,7 @@ def _get_unpromoted_ips_rows_for_weighting(
             hsd_id::text AS issue_key,
             MAX(ips_case_number_display) AS ips_case_number,
             MAX(hsd_id::text) AS hsd_id,
+            ARRAY[hsd_id::text] AS hsd_ids,
             MAX(jira_id::text) AS jira_id,
             MAX(COALESCE(ips_url::text, '')) AS ips_url,
             MAX(hsd_issue_created_date) AS created,
@@ -2625,11 +2633,35 @@ def _get_unpromoted_ips_rows_for_weighting(
                 END AS jira_rn
             FROM {table}
         ),
-        normalized AS (
-            SELECT *
+        ips_hsd_links AS (
+            SELECT ips_case_number, ARRAY_AGG(DISTINCT hsd_id ORDER BY hsd_id) AS hsd_ids
             FROM base
-            WHERE {_normalized_filter_expr(ips_case_num_expr, jira_id_expr)}
-              AND {_loading_filter_expr(columns, count_profile, table)}
+            WHERE ips_case_number IS NOT NULL AND hsd_id IS NOT NULL
+            GROUP BY ips_case_number
+        ),
+        jira_hsd_pairs AS (
+            SELECT jira_id, hsd_id FROM base WHERE jira_id IS NOT NULL AND hsd_id IS NOT NULL
+            UNION
+            SELECT jira_cases.jira_id, ips_cases.hsd_id
+            FROM (SELECT DISTINCT jira_id, ips_case_number FROM base WHERE jira_id IS NOT NULL AND ips_case_number IS NOT NULL) jira_cases
+            JOIN (SELECT DISTINCT ips_case_number, hsd_id FROM base WHERE ips_case_number IS NOT NULL AND hsd_id IS NOT NULL) ips_cases
+              ON ips_cases.ips_case_number = jira_cases.ips_case_number
+        ),
+        jira_hsd_links AS (
+            SELECT jira_id, ARRAY_AGG(DISTINCT hsd_id ORDER BY hsd_id) AS hsd_ids
+            FROM jira_hsd_pairs GROUP BY jira_id
+        ),
+        normalized AS (
+                        SELECT filtered.*,
+                   COALESCE(ips_hsd_links.hsd_ids, ARRAY[]::text[]) AS ips_hsd_ids,
+                   COALESCE(jira_hsd_links.hsd_ids, ARRAY[]::text[]) AS jira_hsd_ids
+                        FROM (
+                                SELECT * FROM base
+                                WHERE {_normalized_filter_expr('ips_case_number', 'jira_id')}
+                                    AND {_loading_filter_expr(columns, count_profile, table)}
+                        ) filtered
+                        LEFT JOIN ips_hsd_links ON ips_hsd_links.ips_case_number = filtered.ips_case_number
+                        LEFT JOIN jira_hsd_links ON jira_hsd_links.jira_id = filtered.jira_id
         )
                 {final_select}
                 ORDER BY reporter, issue_key;
@@ -2648,6 +2680,8 @@ def _build_weighted_summary(
     model_config: Optional[Tuple[Dict[str, Any], Tuple[Dict[str, Any], Dict[str, Any], float]]] = None,
     category_overrides: Optional[Dict[str, str]] = None,
     case_reader_predictions: Optional[Dict[str, Dict[str, Any]]] = None,
+    use_llm: bool = True,
+    include_stale_linked: bool = False,
 ) -> Tuple[Dict[str, Dict[str, float]], List[Dict[str, Any]], Dict[str, List[Dict[str, Any]]]]:
     try:
         from issue_category_model import (
@@ -2679,6 +2713,7 @@ def _build_weighted_summary(
         filter_allowed=True,
         include_jira=True,
         include_hsd=True,
+        include_stale_linked=include_stale_linked,
         count_profile=count_profile,
     )
     if not weight_rows:
@@ -2699,6 +2734,7 @@ def _build_weighted_summary(
         default_weight=default_weight,
         category_overrides=category_overrides,
         case_reader_predictions=case_reader_predictions,
+        use_llm=use_llm,
     )
 
     weighted_uips_by_reporter: Dict[str, float] = {}
@@ -2771,12 +2807,14 @@ def _build_weighted_summary(
             "category_method": str(row.get("category_method") or ""),
             "category_reason": str(row.get("category_reason") or ""),
             "category_confidence": row.get("category_confidence"),
-            "issue_weight": 1.0 if source_type == "hsd" else float(row.get("issue_weight") or 0.0),
+            "issue_weight": None if row.get("is_stale") else (1.0 if source_type == "hsd" else float(row.get("issue_weight") or 0.0)),
+            "is_stale": bool(row.get("is_stale")),
             "ips_case_number": str(row.get("ips_case_number") or "").strip(),
             "technology": str(row.get("technology") or "").strip(),
             "ips_url": str(row.get("ips_url") or "").strip(),
             "ips_title": str(row.get("title") or "").strip(),
             "hsd_id": str(row.get("hsd_id") or "").strip(),
+            "hsd_ids": list(row.get("hsd_ids") or ([row["hsd_id"]] if row.get("hsd_id") else [])),
             "jira_id": str(row.get("jira_id") or "").strip(),
             "customer": str(row.get("customer") or "").strip(),
             "issue_status": str(row.get("issue_status") or "").strip(),
@@ -2789,6 +2827,9 @@ def _build_weighted_summary(
         add_issue_detail(row)
     for row in active_hsd_rows:
         add_issue_detail(row)
+    for row in weight_rows:
+        if row.get("source_type") == "valid_ips" and row.get("is_stale"):
+            add_issue_detail(row)
     for rows in issue_details.values():
         rows.sort(key=lambda item: (item["created"], item["source_type"], item["ips_case_number"], item["hsd_id"], item["jira_id"]), reverse=True)
 

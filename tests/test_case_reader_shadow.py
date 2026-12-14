@@ -29,19 +29,19 @@ class CaseReaderShadowAdapterTests(unittest.TestCase):
         with patch.object(loading_dashboard, "_read_json", return_value=cache):
             self.assertEqual(loading_dashboard._case_reader_only_predictions(), {"123": valid})
 
-    def test_yearly_weighting_uses_reader_and_marks_missing_decisions(self):
+    def test_yearly_weighting_uses_model_and_human_review_not_reader(self):
         rows = [
             {"group_name": "Engineer A", "source_type": "jira", "jira_id": "WIFI-1", "title": "mute", "technology": "BT"},
             {"group_name": "Engineer A", "source_type": "ips", "ips_case_number": "2", "title": "other", "technology": "WiFi"},
             {"group_name": "Engineer A", "source_type": "hsd", "title": "HSD"},
         ]
         with (patch.object(loading_dashboard, "yearly_weight_rows", return_value=rows),
-              patch.object(loading_dashboard, "_case_reader_only_predictions", return_value={"WIFI-1": {"category": "Connectivity"}}),
-              patch.object(issue_category_model, "load_weight_map", return_value=({"connectivity": 2.0}, {}, 1.0)),
-              patch.object(issue_category_model, "classify_issue_title", side_effect=AssertionError("unexpected classifier"))):
-            totals, note = loading_dashboard._yearly_weighted_loading([], "engineer")
-        self.assertEqual(totals, {"engineer a": 3.0})
-        self.assertIn("1 issues", note)
+              patch.object(loading_dashboard, "_case_reader_only_predictions", side_effect=AssertionError("unexpected reader")),
+              patch.object(loading_dashboard, "_reviewed_category_overrides", return_value={"WIFI-1": "Audio"}),
+              patch.object(issue_category_model, "load_category_model", return_value={}),
+              patch.object(issue_category_model, "load_weight_map", return_value=({"audio": 2.0, "connectivity": 1.5}, {}, 1.0)),
+              patch.object(issue_category_model, "classify_issue_title", return_value=("Connectivity", 0.8))):
+            totals, note = loading_dashboard._yearly_weighted_loading([], "engineer"); self.assertEqual(totals, {"engineer a": 4.5}); self.assertEqual(note, "")
 
     def test_checklist_outputs_map_only_to_supported_dashboard_categories(self):
         expected = {
@@ -305,6 +305,27 @@ class CaseReaderShadowAdapterTests(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=False):
             os.environ.pop("CASE_READER_MODEL", None)
             self.assertEqual(loading_dashboard._case_reader_model_name(), "microsoft-decision-1.1")
+
+    def test_loading_keeps_reader_comparison_separate_from_category_and_ownership(self):
+        rows = [{"issue_details": [
+            {"source_type": "valid_ips", "ips_case_number": "00123", "category": "Audio"},
+            {"source_type": "jira", "jira_id": "WIFI-9", "category": "BIOS", "jira_assignee": "Engineer"},
+            {"source_type": "hsd", "ips_case_number": "00123"},
+        ]}]
+        predictions = {
+            "123": {"category": "Connectivity", "domain": "Connectivity", "reasoning": "Connection drops", "evidence": ["link down"], "confidence": 0.8},
+            "WIFI-9": {"domain": "Others", "reasoning": "Unclear", "evidence": []},
+        }
+        with (patch.object(loading_dashboard, "_case_reader_payload", return_value={"predictions": {}}),
+              patch.object(loading_dashboard, "_case_reader_only_predictions", return_value=predictions),
+              patch.object(loading_dashboard, "_read_json", return_value={})):
+            issues = loading_dashboard._attach_team_loading_ownership(rows)[0]["issue_details"]
+        self.assertEqual(issues[0]["category"], "Audio")
+        self.assertEqual(issues[0]["case_reader"]["category"], "Connectivity")
+        self.assertEqual(issues[0]["case_reader"]["evidence"], ["link down"])
+        self.assertEqual(issues[1]["case_reader"]["domain"], "Others")
+        self.assertEqual(issues[1]["ownership_source"], "jira_assignment")
+        self.assertNotIn("case_reader", issues[2])
 
     def test_team_loading_attaches_current_reader_ownership(self):
         rows = [{"issue_details": [

@@ -53,6 +53,8 @@ Ensure `.env` contains valid DB and Graph API credentials:
 - `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `GRAPH_CLIENT_SECRET`, `GRAPH_SENDER_UPN`
 
 ### Deploy Dashboard Changes
+Engineer task write-back, manager access, private 1:1 records, and backup recovery are documented in [ENGINEER_REVIEWS.md](ENGINEER_REVIEWS.md).
+
 Run [Launch-WirelessCEDashboard.ps1](Launch-WirelessCEDashboard.ps1) from an administrator PowerShell window to restart the running backend with the latest code before opening the dashboard. If the backend is stopped, the launcher starts it and waits for a healthy response.
 
 After changing Python backend code, run the following from an administrator PowerShell window on the dashboard server:
@@ -66,10 +68,12 @@ The command restarts the existing supervised backend and checks that the shared 
 The Jira Cloud base URL defaults to `https://jira.idoc.intel.com`. For example, the issue `WIFI-335395` opens at `https://jira.idoc.intel.com/browse/WIFI-335395`. Set `JIRA_CLOUD_SERVER` to override the base URL; use only the host/base path, without `/browse/<issue-key>`. The retired Data Center host is not used. Existing connector credentials are still read from `JIRA_USER` and `JIRA_PASSWORD`. Confirm the required Cloud authentication procedure with the internal Jira automation runbook before configuring those credentials.
 
 ### Case Reader Categories
-Current Team Loading and Yearly Issues use only Case Reader decisions from `microsoft-decision-1.1` for IPS and Jira category weighting. Other model predictions, rules, and manual reviews do not override those decisions. HSDs remain uncategorized with a fixed weight of one. Decisions that are missing or do not map to a dashboard category are excluded from weighted totals and shown as pending, so those totals are incomplete until a mapped decision is available.
+Current Team Loading and Yearly Issues use the category model and human reviews for IPS and Jira weighting. Team Loading shows the separate Case Reader result beside each active issue. The Yearly Issues comparison section can filter disagreements, matches, and unavailable results. Both views show available reader reasoning and evidence without changing the loading category or weight. HSDs remain uncategorized with a fixed weight of one.
 
 Case Reader runs asynchronously when `CASE_READER_ENABLED=1` and sends available issue text and comments to the configured service. The standard dashboard batch sets this flag by default. Existing unrefined Microsoft decisions can be reused; decisions refined by another model are recalculated. Historical backfills may take time. Attachment metadata and image descriptions are not collected.
 
+### Field Issue Offload History
+The Field Issues page provides a monthly, searchable history of emailed offload recommendations from both the page and the scheduled offload process. The server maintains `field_issue_offload_history.json` as operational data; do not commit it. The dashboard checks the current issue owner every 10 minutes and when the history is opened or refreshed, recording when assignment to the recommended engineer was first observed, not when it actually happened. Scheduled recommendations use the timestamp recorded immediately after sending; older page requests without a recorded send time show it as unavailable.
 
 ### 3. Category Review Reminder Email (SMTP)
 `category_review_reminder.py` emails each engineer their current-year IPS issues that still need a category review, with a link to `category_prediction.html?reviewer=<name>`. SMTP settings are read from `.env` in the project root, so no credentials are needed on the command line, in Task Scheduler, or in deployment scripts.
@@ -189,6 +193,8 @@ python loading_dashboard.py --host 127.0.0.1 --port 8010
 
 The activity view reads `CFE work overview.xlsx` from the project root. Replace that local workbook with the latest SharePoint copy, then select **Refresh workbook** in the page. The view includes current-year data and unversioned operating/reference sheets; worksheets explicitly labeled for other years remain in Excel. Formula results use the values saved by Excel.
 
+In Field Issues, select **Submit IPS for offload** and enter any active IPS number from `ips_jira_bugs_v2`, or open an engineer's issue list and select **Request offload**. The server immediately recalculates weighted loading, selects the lowest-loaded eligible Wi-Fi engineer other than the current engineer, and emails that person with Jonathan copied. The recipient must assign the IPS to themselves; this does not change IPS ownership. Requests are recorded separately from the scheduled offload history in `cache/field_issue_offload.sqlite3` and cannot be submitted twice. A rejected email can be retried; if delivery is uncertain, contact Jonathan before retrying. SMTP uses the existing server `.env` settings and engineer addresses in `recipients.json`. Restart the dashboard after deployment.
+
 To refresh the team-loading snapshot without sending notifications or changing offload history, run `python offload_reporter_issues.py --snapshot-only`. Each run also appends the engineer issue lists to `issue history/YYYY-Www.json` for the corresponding ISO week; the loading page uses the latest snapshot when a member name is opened.
 
 Loading counts, issue details, and category weights use the same current-calendar-year and open-status eligibility rules. An IPS-only row cannot make a linked Jira active when another database record for that Jira is Closed, Verify, or Implemented. Eligible issues are selected by these rules, not by truncating an all-years issue list to match the count.
@@ -202,6 +208,10 @@ Loading snapshots are audited by `loading_quality_monitor.py` every two days by 
 Optional AI review is disabled by default. After approving the processing of issue metadata by the configured internal model, set `LOADING_QUALITY_AI_ENABLED=1`; `GNAI_TOKEN`, `GNAI_URL`, and `GNAI_MODEL` provide the existing model configuration. AI recommends `retain`, `investigate`, `remove`, or `reweight` for suspicious candidates, with a confidence and evidence-based reason. Age alone is treated as a review signal, not proof that an issue should be removed.
 
 Set `LOADING_QUALITY_EMAIL_ALERTS=1` to send a scoped email to every affected engineer, with `LOADING_QUALITY_SUPERVISOR_EMAIL` included on each message. The default supervisor is `jonathan.tsao@intel.com`. Alerts send only when the deterministic finding set changes; unrelated database refreshes do not cause repeat emails. SMTP uses the same settings as the category review reminder.
+
+New aged-issue and matching-title notifications include a **Respond** link to `loading_feedback.html`. Set `LOADING_QUALITY_DASHBOARD_URL` to the engineer-accessible dashboard base URL (default `https://wireless-ce-dashboard.intel.com/`). Restart the dashboard backend after deploying the response API. Existing emails cannot be changed; a new notification is required. Do not send live invitations until the form and API are deployed on the same host and share the same private storage with the notification process.
+
+Invitations and responses are stored as individual, atomically written JSON records under `.loading_feedback/invitations/` and `.loading_feedback/responses/`. These directories are blocked from static access and excluded from Git. Back them up privately and preserve them during deployment. Links expire after 90 days and act as bearer credentials: anyone receiving a forwarded link can respond; this is not authenticated engineer identity. Merely opening a link does not save a response. Each explicit submission adds a response record containing original findings, the selected reason, optional comment, server timestamp, suggested management action, and `pending_review` follow-up status. It does not automatically close an issue, suppress alerts, change loading, or assign a management task. The manager must review these records; there is not yet a management response dashboard. Count mismatches are emailed separately to the data owner, `jonathan.tsao@intel.com`.
 
 The dashboard backend reads active issue data from `ips_jira_bugs_v2`, refreshes snapshot data every 10 minutes, and runs quality monitoring only when the two-day interval is due. On a machine that does not run the backend, register the standalone task from an elevated PowerShell; it runs at 8:00 AM every two days by default:
 
