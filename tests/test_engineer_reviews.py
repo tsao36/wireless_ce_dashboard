@@ -82,6 +82,21 @@ class ReviewWorkspaceTests(unittest.TestCase):
         with self.assertRaises(ConflictError):
             self.store.save_task("Sam Hsu", task, state["revision"])
 
+    def test_short_owner_names_can_be_read_and_updated(self):
+        from datetime import date
+        workbook = load_workbook(self.path)
+        sheet = workbook["CFE_tasks"]
+        for owner in ("Steven", "Yu-Wei", "Henry Su"):
+            sheet.append([f"Task for {owner}", date.today().year, "P1", owner, "N"])
+        workbook.save(self.path)
+        workbook.close()
+        for engineer, owner in (("Steven1 Chen", "Steven"), ("Yu-Wei Chen", "Yu-Wei"), ("Henryx Su", "Henry Su")):
+            with self.subTest(engineer=engineer):
+                state = self.store.read(engineer)
+                self.assertEqual([task["owner"] for task in state["tasks"]], [owner])
+                saved = self.store.save_task(engineer, {**state["tasks"][0], "status": "in_progress"}, state["revision"])
+                self.assertEqual(saved["tasks"][0]["owner"], engineer)
+
     def test_external_excel_completion_is_respected(self):
         state, task = self.task()
         self.store.save_task("Timdaway Lai", {**task, "status": "done"}, state["revision"])

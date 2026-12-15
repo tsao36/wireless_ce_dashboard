@@ -46,9 +46,10 @@ def now() -> str:
 
 def name_key(value: str) -> str:
     key = " ".join(str(value).strip().lower().split())
-    return {"jack lee": "jackx lee", "steven chen": "steven1 chen", "bingyue": "bingyue sun",
+    return {"jack lee": "jackx lee", "steven chen": "steven1 chen", "steven": "steven1 chen", "bingyue": "bingyue sun",
             "zou juan": "juan zou", "timdaway": "timdaway lai", "kj": "kj fang",
-            "brenton": "brenton wu", "sam": "sam hsu", "wesley": "wesley kuo"}.get(key, key)
+            "brenton": "brenton wu", "sam": "sam hsu", "wesley": "wesley kuo",
+            "yu-wei": "yu-wei chen", "henry su": "henryx su"}.get(key, key)
 
 
 def text(value, limit=4000) -> str:

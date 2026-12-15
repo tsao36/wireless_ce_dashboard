@@ -57,6 +57,7 @@
     table { width:100%; min-width:700px; border-collapse:collapse; font:14px "Segoe UI",Tahoma,sans-serif; }
     th { padding:12px 14px; color:#fff; background:var(--deep); text-align:left; white-space:nowrap; }
     td { padding:12px 14px; border-bottom:1px solid #f0dfb8; }
+    .member-row > td:not(.expand-cell):not(.weighted-cell) { padding-top:4px; padding-bottom:4px; }
     #table-head th:nth-child(2),.member-row td:nth-child(2) { min-width:170px; white-space:nowrap; }
     .member-row:nth-of-type(4n + 3) td { background:#f4f8fc; }
     .member-name-button { max-width:100%; padding:4px 0; border:0; color:var(--ink); background:transparent; font:700 14px "Segoe UI",Tahoma,sans-serif; text-align:left; text-decoration:underline; text-decoration-style:dotted; text-underline-offset:3px; overflow-wrap:anywhere; cursor:pointer; }
@@ -263,12 +264,12 @@
       #loading-view .oem-table-wrap { overflow-x:auto; }
       #table-head { display:none; }
       #table-body { display:block; width:100%; max-width:100%; }
-      .member-row { display:grid; width:100%; max-width:100%; grid-template-columns:40px 1fr auto; align-items:center; padding:8px 8px 8px 4px; border-bottom:1px solid #d8dce4; }
+      .member-row { display:grid; width:100%; max-width:100%; grid-template-columns:40px 1fr auto; align-items:center; padding:2px 8px 2px 4px; border-bottom:1px solid #d8dce4; }
       .member-row td { display:none; padding:6px 8px; border:0; background:transparent !important; }
       .member-row .expand-cell,.member-row .name-cell,.member-row .weighted-cell { display:block; }
       .member-row .expand-cell { grid-column:1; grid-row:1; padding:0; }
       .member-row .name-cell { grid-column:2; grid-row:1; min-width:0; font-weight:700; text-align:left; white-space:normal; }
-      .member-row .weighted-cell { grid-column:3; grid-row:1; }
+      .member-row .weighted-cell { grid-column:3; grid-row:1; padding:0; }
       #table-foot { display:block; }
       #table-foot tr { display:grid; grid-template-columns:40px 1fr auto; align-items:center; padding:8px 8px 8px 4px; border-top:2px solid var(--deep); background:#E8EEF1; }
       #table-foot td { display:none; padding:6px 8px; border:0; background:transparent; }
@@ -1057,7 +1058,7 @@
             document.querySelector('#engineer-status-view').hidden = !engineerStatus;
             if (engineerStatus) {
               const frame = document.querySelector('#engineer-status-frame');
-              if (frame.src === 'about:blank' || frame.src.endsWith('/about:blank')) frame.src = 'team_member_profile.html?v=3';
+              if (frame.src === 'about:blank' || frame.src.endsWith('/about:blank')) frame.src = 'team_member_profile.html?v=4';
             }
             if (activity && !currentActivity.sheets.length) loadActivity();
             if (overview) loadIssueOverview();

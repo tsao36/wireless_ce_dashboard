@@ -247,6 +247,7 @@
       background: linear-gradient(#312116, #130b07);
       box-shadow: inset 0 0 0 1px rgba(255,255,255,.04);
     }
+    .profile-picker option { color: #171b1f; background: #fffaf0; }
     .status {
       position: relative;
       z-index: 4;
@@ -605,6 +606,20 @@
       if (key === 'juan zou') aliases.add('zou juan');
       if (key === 'timdaway lai') aliases.add('timdaway');
       if (key === 'timdaway') aliases.add('timdaway lai');
+      if (key === 'kj fang') aliases.add('kj');
+      if (key === 'kj') aliases.add('kj fang');
+      if (key === 'steven1 chen' || key === 'steven chen') aliases.add('steven');
+      if (key === 'steven') { aliases.add('steven1 chen'); aliases.add('steven chen'); }
+      if (key === 'yu-wei chen') aliases.add('yu-wei');
+      if (key === 'yu-wei') aliases.add('yu-wei chen');
+      if (key === 'wesley kuo') aliases.add('wesley');
+      if (key === 'wesley') aliases.add('wesley kuo');
+      if (key === 'brenton wu') aliases.add('brenton');
+      if (key === 'brenton') aliases.add('brenton wu');
+      if (key === 'henryx su') aliases.add('henry su');
+      if (key === 'henry su') aliases.add('henryx su');
+      if (key === 'sam hsu') aliases.add('sam');
+      if (key === 'sam') aliases.add('sam hsu');
       return aliases;
     }
 
