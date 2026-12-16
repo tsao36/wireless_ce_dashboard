@@ -244,7 +244,13 @@
     .avatar-section-head h3 { margin:0; font-size:16px; }
     .avatar-section-head span { color:var(--muted); font-size:11px; text-align:right; }
     .avatar-engineer-chart { display:grid; gap:8px; max-height:560px; padding-right:5px; overflow:auto; }
-    .avatar-engineer-row { display:grid; grid-template-columns:minmax(110px,180px) minmax(110px,1fr) 86px; align-items:center; gap:10px; min-height:30px; }
+    .avatar-engineer-header { position:sticky; top:0; z-index:2; padding:6px 0; background:#fff; border-bottom:1px solid var(--line); }
+    .avatar-engineer-header .avatar-sort-button { padding:2px 0; border:0; color:var(--muted); background:transparent; font:700 11px "Segoe UI",Tahoma,sans-serif; cursor:pointer; }
+    .avatar-engineer-header .avatar-sort-button:hover,.avatar-engineer-header .avatar-sort-button:focus-visible { color:var(--accent); outline:2px solid var(--accent); outline-offset:2px; }
+    .avatar-engineer-header .avatar-sort-button[data-direction="ascending"]::after { content:" ▲"; }
+    .avatar-engineer-header .avatar-sort-button[data-direction="descending"]::after { content:" ▼"; }
+    .avatar-engineer-header > :last-child { text-align:right; }
+    .avatar-engineer-row,.avatar-engineer-header { display:grid; grid-template-columns:minmax(110px,180px) minmax(110px,1fr) 86px; align-items:center; gap:10px; min-height:30px; }
     .avatar-engineer-name { min-width:0; font-size:13px; font-weight:700; overflow-wrap:anywhere; }
     .avatar-adoption-track { position:relative; height:18px; overflow:hidden; border-radius:4px; background:#D7A47D; }
     .avatar-adoption-used { position:absolute; inset:0 auto 0 0; min-width:0; background:#138A72; }
@@ -357,7 +363,7 @@
       .avatar-section + .avatar-section { border-left:0; border-top:1px solid var(--line); }
       .avatar-toolbar { align-items:stretch; }
       .avatar-search { min-width:0; }
-      .avatar-engineer-row { grid-template-columns:minmax(85px,120px) minmax(80px,1fr) 72px; gap:7px; }
+      .avatar-engineer-row,.avatar-engineer-header { grid-template-columns:minmax(85px,120px) minmax(80px,1fr) 72px; gap:7px; }
     }
   </style>
 </head>
@@ -529,6 +535,7 @@
     let currentAvatarUsage = null;
     let currentAvatarPeriod = 'year';
     let avatarUsageLoading = false;
+    const avatarEngineerSort = { key: 'adoption_rate', direction: 'desc' };
     const yearlySortStates = {
       engineer: { key: yearlyEngineerSort, direction: yearlyEngineerSort === 'name' ? 'asc' : 'desc', clickedKey: null },
       customer: { key: yearlyCustomerSort, direction: yearlyCustomerSort === 'name' ? 'asc' : 'desc', clickedKey: null },
@@ -1123,7 +1130,12 @@
             const period = currentAvatarUsage.periods?.[currentAvatarPeriod] || {};
             const engineers = Array.isArray(period.engineers) ? period.engineers : [];
             const search = document.querySelector('#avatar-engineer-search').value.trim().toLowerCase();
-            const visibleEngineers = engineers.filter(row => !search || String(row.engineer || '').toLowerCase().includes(search));
+            const visibleEngineers = engineers.filter(row => !search || String(row.engineer || '').toLowerCase().includes(search)).sort((left, right) => {
+              const leftValue = avatarEngineerSort.key === 'engineer' ? String(left.engineer || '').toLowerCase() : Number(left[avatarEngineerSort.key] || 0);
+              const rightValue = avatarEngineerSort.key === 'engineer' ? String(right.engineer || '').toLowerCase() : Number(right[avatarEngineerSort.key] || 0);
+              const comparison = typeof leftValue === 'string' ? leftValue.localeCompare(rightValue) : leftValue - rightValue;
+              return avatarEngineerSort.direction === 'desc' ? -comparison : comparison;
+            });
             const maximumIssues = Math.max(...visibleEngineers.map(row => Number(row.total_issues || 0)), 1);
             const periodStart = period.start ? new Date(`${period.start}T00:00:00`).toLocaleDateString() : '-';
             const periodEnd = period.end_exclusive ? new Date(new Date(`${period.end_exclusive}T00:00:00`).getTime() - 1).toLocaleDateString() : '-';
@@ -1136,7 +1148,12 @@
             document.querySelector('#avatar-active-users').textContent = Number(period.active_users || 0).toLocaleString();
             document.querySelector('#avatar-definition').textContent = currentAvatarUsage.definition || '';
             document.querySelector('#avatar-engineer-caption').textContent = `${periodStart} to ${periodEnd}`;
-            document.querySelector('#avatar-engineer-chart').innerHTML = visibleEngineers.length ? visibleEngineers.map(row => {
+            const avatarSortHeader = (label, key) => {
+              const direction = avatarEngineerSort.key === key ? (avatarEngineerSort.direction === 'desc' ? 'descending' : 'ascending') : '';
+              return `<button class="avatar-sort-button" type="button" data-sort-key="${key}"${direction ? ` data-direction="${direction}"` : ''} aria-label="Sort by ${label}${direction ? `, currently ${direction}` : ''}">${label}</button>`;
+            };
+            const avatarHeader = `<div class="avatar-engineer-header"><span>${avatarSortHeader('Engineer', 'engineer')}</span><span>${avatarSortHeader('Cases', 'total_issues')}</span><span>${avatarSortHeader('Adoption', 'adoption_rate')}</span></div>`;
+            document.querySelector('#avatar-engineer-chart').innerHTML = visibleEngineers.length ? avatarHeader + visibleEngineers.map(row => {
               const barWidth = Math.max(3, Number(row.total_issues || 0) / maximumIssues * 100);
               const usedWidth = Math.min(100, Number(row.adoption_rate || 0));
               return `<div class="avatar-engineer-row"><span class="avatar-engineer-name">${engineerIdentityHtml(row.engineer)}</span><div class="avatar-adoption-track" style="width:${barWidth}%" title="${Number(row.avatar_issues || 0)} of ${Number(row.total_issues || 0)} cases used AVATAR"><div class="avatar-adoption-used" style="width:${usedWidth}%"></div></div><span class="avatar-engineer-value"><strong>${Number(row.adoption_rate || 0).toFixed(1)}%</strong>${Number(row.avatar_issues || 0)}/${Number(row.total_issues || 0)}</span></div>`;
@@ -1384,6 +1401,18 @@
           renderAvatarUsage();
         });
         document.querySelector('#avatar-engineer-search').addEventListener('input', renderAvatarUsage);
+        document.querySelector('#avatar-engineer-chart').addEventListener('click', event => {
+          const button = event.target.closest('button[data-sort-key]');
+          if (!button) return;
+          const key = button.dataset.sortKey;
+          if (avatarEngineerSort.key === key) {
+            avatarEngineerSort.direction = avatarEngineerSort.direction === 'desc' ? 'asc' : 'desc';
+          } else {
+            avatarEngineerSort.key = key;
+            avatarEngineerSort.direction = key === 'engineer' ? 'asc' : 'desc';
+          }
+          renderAvatarUsage();
+        });
         document.querySelector('#tat-reporter-filter').addEventListener('input', renderTurnaround);
         document.querySelector('#tat-customer-filter').addEventListener('input', renderTurnaround);
         document.querySelector('#tat-team-filter').addEventListener('change', renderTurnaround);
