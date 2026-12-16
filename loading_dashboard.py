@@ -871,13 +871,12 @@ def _yearly_bug_created_date_sql(available: set[str]):
 
 
 def _normalize_avatar_case_number(value: object) -> str:
-    digits = re.sub(r"\D", "", str(value or "").strip())
-    if not digits:
+    raw = str(value or "").strip()
+    match = re.fullmatch(r"(?:IPS\s*)?([0-9]+)", raw, flags=re.IGNORECASE)
+    if not match:
         return ""
-    try:
-        return str(int(digits))
-    except ValueError:
-        return ""
+    normalized = str(int(match.group(1)))
+    return normalized if normalized != "0" else ""
 
 
 def _avatar_period_ranges(as_of: date) -> dict[str, tuple[date, date]]:

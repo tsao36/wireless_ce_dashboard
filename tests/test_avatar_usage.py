@@ -9,6 +9,9 @@ class AvatarUsageTests(unittest.TestCase):
         self.assertEqual(_normalize_avatar_case_number("IPS 000123"), "123")
         self.assertEqual(_normalize_avatar_case_number("000123"), "123")
         self.assertEqual(_normalize_avatar_case_number("not available"), "")
+        self.assertEqual(_normalize_avatar_case_number("0"), "")
+        self.assertEqual(_normalize_avatar_case_number("NA"), "")
+        self.assertEqual(_normalize_avatar_case_number("not-an-ips-123"), "")
 
     def test_period_adoption_counts_unique_owned_cases(self):
         payload = _build_avatar_usage_payload(
@@ -17,6 +20,7 @@ class AvatarUsageTests(unittest.TestCase):
                 {"engineer": "Alex Example", "case_number": 101, "issue_day": date(2026, 12, 14)},
                 {"engineer": "Alex Example", "case_number": 102, "issue_day": date(2026, 12, 15)},
                 {"engineer": "Beth Example", "case_number": 201, "issue_day": date(2026, 12, 2)},
+                {"engineer": "Beth Example", "case_number": 0, "issue_day": date(2026, 12, 2)},
                 {"engineer": "CCG-CCE - Unassigned", "case_number": 202, "issue_day": date(2026, 12, 2)},
             ],
             use_rows=[
