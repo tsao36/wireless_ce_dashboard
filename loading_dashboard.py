@@ -870,6 +870,212 @@ def _yearly_bug_created_date_sql(available: set[str]):
     ).format(has_ips=has_ips, ips_date=ips_date, hsd_date=hsd_date, jira_date=jira_date)
 
 
+def _normalize_avatar_case_number(value: object) -> str:
+    digits = re.sub(r"\D", "", str(value or "").strip())
+    if not digits:
+        return ""
+    try:
+        return str(int(digits))
+    except ValueError:
+        return ""
+
+
+def _avatar_period_ranges(as_of: date) -> dict[str, tuple[date, date]]:
+    week_start = as_of - timedelta(days=as_of.weekday())
+    month_start = as_of.replace(day=1)
+    year_start = as_of.replace(month=1, day=1)
+    next_month = month_start.replace(day=28) + timedelta(days=4)
+    return {
+        "week": (week_start, week_start + timedelta(days=7)),
+        "month": (month_start, next_month.replace(day=1)),
+        "year": (year_start, year_start.replace(year=year_start.year + 1)),
+    }
+
+
+def _build_avatar_usage_payload(issue_rows: list[dict], use_rows: list[dict], feedback_rows: list[dict], as_of: date | None = None) -> dict:
+    as_of = as_of or date.today()
+    ranges = _avatar_period_ranges(as_of)
+    issues: list[dict] = []
+    for row in issue_rows:
+        case_number = _normalize_avatar_case_number(row.get("case_number"))
+        engineer = str(row.get("engineer") or "").strip()
+        issue_day = row.get("issue_day")
+        if isinstance(issue_day, datetime):
+            issue_day = issue_day.date()
+        if not case_number or not engineer or not isinstance(issue_day, date):
+            continue
+        lowered = engineer.casefold()
+        if "unassigned" in lowered or lowered.startswith("sys_") or lowered.startswith("google2jira"):
+            continue
+        issues.append({"engineer": engineer, "case_number": case_number, "issue_day": issue_day})
+
+    uses: list[dict] = []
+    for row in use_rows:
+        use_day = row.get("day")
+        if isinstance(use_day, datetime):
+            use_day = use_day.date()
+        if not isinstance(use_day, date):
+            continue
+        uses.append({
+            "day": use_day,
+            "case_number": _normalize_avatar_case_number(row.get("case_nbr")),
+            "user_name": str(row.get("user_name") or "").strip(),
+            "use_kind": str(row.get("use_kind") or "Other").strip() or "Other",
+            "technology": str(row.get("technology") or "Unspecified").strip() or "Unspecified",
+            "uses": max(0, int(row.get("uses") or 0)),
+            "analyses": max(0, int(row.get("analyses") or 0)),
+            "chats": max(0, int(row.get("chats") or 0)),
+        })
+
+    feedback: list[dict] = []
+    for row in feedback_rows:
+        feedback_day = row.get("day")
+        if isinstance(feedback_day, datetime):
+            feedback_day = feedback_day.date()
+        if not isinstance(feedback_day, date):
+            continue
+        feedback.append({
+            "day": feedback_day,
+            "positive": max(0, int(row.get("thumbs_up") or 0)),
+            "negative": max(0, int(row.get("thumbs_down") or 0)),
+            "source": str(row.get("source") or "General").strip() or "General",
+        })
+
+    payload_periods: dict[str, dict] = {}
+    for period, (start_day, end_day) in ranges.items():
+        period_issues = [row for row in issues if start_day <= row["issue_day"] < end_day]
+        cases_by_engineer: dict[str, set[str]] = {}
+        for row in period_issues:
+            cases_by_engineer.setdefault(row["engineer"], set()).add(row["case_number"])
+        used_cases = {
+            row["case_number"]
+            for row in uses
+            if row["case_number"] and start_day <= row["day"] < end_day
+        }
+        engineers = []
+        for engineer, engineer_cases in cases_by_engineer.items():
+            avatar_issues = len(engineer_cases & used_cases)
+            total_issues = len(engineer_cases)
+            engineers.append({
+                "engineer": engineer,
+                "total_issues": total_issues,
+                "avatar_issues": avatar_issues,
+                "manual_issues": total_issues - avatar_issues,
+                "adoption_rate": round(avatar_issues * 100 / total_issues, 1) if total_issues else 0.0,
+            })
+        engineers.sort(key=lambda row: (-row["adoption_rate"], -row["avatar_issues"], row["engineer"].casefold()))
+
+        period_uses = [row for row in uses if start_day <= row["day"] < end_day]
+        technology_totals: dict[str, int] = {}
+        mode_totals: dict[str, int] = {}
+        for row in period_uses:
+            technology_totals[row["technology"]] = technology_totals.get(row["technology"], 0) + row["uses"]
+            mode_totals[row["use_kind"]] = mode_totals.get(row["use_kind"], 0) + row["uses"]
+        period_feedback = [row for row in feedback if start_day <= row["day"] < end_day]
+        all_issue_cases = set().union(*cases_by_engineer.values()) if cases_by_engineer else set()
+        avatar_issues = len(all_issue_cases & used_cases)
+        payload_periods[period] = {
+            "start": start_day.isoformat(),
+            "end_exclusive": end_day.isoformat(),
+            "total_issues": len(all_issue_cases),
+            "avatar_issues": avatar_issues,
+            "manual_issues": len(all_issue_cases) - avatar_issues,
+            "adoption_rate": round(avatar_issues * 100 / len(all_issue_cases), 1) if all_issue_cases else 0.0,
+            "uses": sum(row["uses"] for row in period_uses),
+            "analyses": sum(row["analyses"] for row in period_uses),
+            "chats": sum(row["chats"] for row in period_uses),
+            "active_users": len({row["user_name"] for row in period_uses if row["user_name"]}),
+            "engineers": engineers,
+            "technologies": [
+                {"name": name, "uses": total}
+                for name, total in sorted(technology_totals.items(), key=lambda item: (-item[1], item[0].casefold()))
+            ],
+            "use_modes": [
+                {"name": name, "uses": total}
+                for name, total in sorted(mode_totals.items(), key=lambda item: (-item[1], item[0].casefold()))
+            ],
+            "feedback": {
+                "positive": sum(row["positive"] for row in period_feedback),
+                "negative": sum(row["negative"] for row in period_feedback),
+                "signals": sum(row["positive"] + row["negative"] for row in period_feedback),
+            },
+        }
+
+    current_week = ranges["week"][0]
+    trend: list[dict] = []
+    for offset in range(11, -1, -1):
+        start_day = current_week - timedelta(weeks=offset)
+        end_day = start_day + timedelta(days=7)
+        week_uses = [row for row in uses if start_day <= row["day"] < end_day]
+        trend.append({
+            "week": start_day.isoformat(),
+            "uses": sum(row["uses"] for row in week_uses),
+            "avatar_cases": len({row["case_number"] for row in week_uses if row["case_number"]}),
+            "active_users": len({row["user_name"] for row in week_uses if row["user_name"]}),
+        })
+
+    return {
+        "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "as_of": as_of.isoformat(),
+        "definition": "Adoption is the share of IPS cases created in the selected calendar period that had AVATAR activity during the same period. Cases are matched by normalized IPS number.",
+        "periods": payload_periods,
+        "trend": trend,
+    }
+
+
+def _load_avatar_usage() -> dict:
+    today = date.today()
+    year_start = today.replace(month=1, day=1)
+    trend_start = today - timedelta(days=today.weekday()) - timedelta(weeks=11)
+    query_start = min(year_start, trend_start)
+    connection, pooled_connection = _yearly_db_connection()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT engineer, ips_case_number::text AS case_number, "
+                "COALESCE(ips_created_date, jira_created_date)::date AS issue_day "
+                "FROM ips_jira_bugs_v2 "
+                "WHERE ips_case_number IS NOT NULL AND COALESCE(ips_created_date, jira_created_date)::date >= %s "
+                "UNION ALL "
+                "SELECT engineer, ips_case_number::text AS case_number, "
+                "COALESCE(ips_created_date, jira_created_date)::date AS issue_day "
+                "FROM ips_jira_bugs "
+                "WHERE ips_case_number IS NOT NULL AND COALESCE(ips_created_date, jira_created_date)::date >= %s",
+                (query_start, query_start),
+            )
+            issue_rows = [
+                {"engineer": engineer, "case_number": case_number, "issue_day": issue_day}
+                for engineer, case_number, issue_day in cursor.fetchall()
+            ]
+            cursor.execute(
+                "SELECT day, user_name, case_nbr, use_kind, technology, uses, analyses, chats "
+                "FROM avatar_gold_use WHERE day >= %s",
+                (query_start,),
+            )
+            use_rows = [
+                dict(zip(("day", "user_name", "case_nbr", "use_kind", "technology", "uses", "analyses", "chats"), row))
+                for row in cursor.fetchall()
+            ]
+            cursor.execute(
+                "SELECT day, 'General'::text AS source, thumbs_up, thumbs_down "
+                "FROM avatar_gold_feedback WHERE day >= %s "
+                "UNION ALL "
+                "SELECT day, 'Skill'::text AS source, thumbs_up, thumbs_down "
+                "FROM avatar_gold_skill_feedback WHERE day >= %s",
+                (query_start, query_start),
+            )
+            feedback_rows = [
+                {"day": day, "source": source, "thumbs_up": thumbs_up, "thumbs_down": thumbs_down}
+                for day, source, thumbs_up, thumbs_down in cursor.fetchall()
+            ]
+    finally:
+        if pooled_connection:
+            YEARLY_DB_POOL.putconn(connection, close=bool(connection.closed))
+        else:
+            connection.close()
+    return _build_avatar_usage_payload(issue_rows, use_rows, feedback_rows, today)
+
+
 def _initialize_yearly_db_pool() -> None:
     global YEARLY_DB_POOL
     with YEARLY_DB_POOL_LOCK:
@@ -2910,6 +3116,9 @@ def _review_workspace() -> ReviewWorkspace:
 class LoadingDashboardHandler(SimpleHTTPRequestHandler):
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
+        if parsed.path == "/api/avatar-usage":
+            self._send_avatar_usage()
+            return
         requested_path = Path(self.translate_path(self.path)).resolve()
         if requested_path == REVIEW_DATA_PATH.resolve() or REVIEW_DATA_PATH.resolve() in requested_path.parents:
             self.send_error(HTTPStatus.NOT_FOUND)
@@ -3275,6 +3484,17 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
         except Exception as exc:
             self._send_json(
                 {"message": f"Unable to query {source_table} ({type(exc).__name__})."},
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+            )
+
+    def _send_avatar_usage(self) -> None:
+        try:
+            self._send_json(_load_avatar_usage())
+        except Exception as exc:
+            print(f"[dashboard] Unable to load AVATAR usage ({type(exc).__name__}): {exc}")
+            traceback.print_exc()
+            self._send_json(
+                {"message": f"Unable to load AVATAR usage ({type(exc).__name__})."},
                 HTTPStatus.INTERNAL_SERVER_ERROR,
             )
 

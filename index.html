@@ -223,6 +223,54 @@
     .tat-table tfoot td { color:#fff; background:#333; font-weight:700; }
     .tat-empty { padding:26px 20px; color:var(--muted); text-align:center; }
     .activity-empty { padding:34px 20px; color:var(--muted); text-align:center; }
+    .avatar-toolbar { align-items:center; justify-content:space-between; }
+    .avatar-period-control { display:flex; align-items:center; gap:0; border:1px solid var(--line); border-radius:5px; overflow:hidden; }
+    .avatar-period-control button { min-height:36px; padding:7px 14px; border:0; border-right:1px solid var(--line); color:var(--ink); background:#fff; font:700 13px "Segoe UI",Tahoma,sans-serif; cursor:pointer; }
+    .avatar-period-control button:last-child { border-right:0; }
+    .avatar-period-control button[aria-pressed="true"] { color:#fff; background:var(--deep); }
+    .avatar-period-control button:focus-visible { position:relative; z-index:1; outline:3px solid var(--accent); outline-offset:-3px; }
+    .avatar-search { min-width:220px; }
+    .avatar-status { min-height:20px; margin:0; padding:8px 20px; color:var(--muted); font:12px "Segoe UI",Tahoma,sans-serif; }
+    .avatar-summary { display:grid; grid-template-columns:repeat(4,minmax(140px,1fr)); gap:1px; padding:1px; background:var(--line); border-bottom:1px solid var(--line); }
+    .avatar-stat { min-width:0; padding:14px 18px; background:#fff; }
+    .avatar-stat span { display:block; color:var(--muted); font-size:11px; font-weight:700; text-transform:uppercase; }
+    .avatar-stat strong { display:block; margin-top:4px; color:var(--ink); font-size:25px; font-variant-numeric:tabular-nums; }
+    .avatar-stat small { display:block; margin-top:2px; color:var(--muted); font-size:11px; }
+    .avatar-definition { margin:0; padding:10px 20px; color:var(--muted); background:#F0F3F5; border-bottom:1px solid var(--line); font-size:12px; line-height:1.5; }
+    .avatar-grid { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(280px,1fr); gap:0; border-bottom:1px solid var(--line); }
+    .avatar-section { min-width:0; padding:18px 20px 22px; }
+    .avatar-section + .avatar-section { border-left:1px solid var(--line); }
+    .avatar-section-head { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:12px; }
+    .avatar-section-head h3 { margin:0; font-size:16px; }
+    .avatar-section-head span { color:var(--muted); font-size:11px; text-align:right; }
+    .avatar-engineer-chart { display:grid; gap:8px; max-height:560px; padding-right:5px; overflow:auto; }
+    .avatar-engineer-row { display:grid; grid-template-columns:minmax(110px,180px) minmax(110px,1fr) 86px; align-items:center; gap:10px; min-height:30px; }
+    .avatar-engineer-name { min-width:0; font-size:13px; font-weight:700; overflow-wrap:anywhere; }
+    .avatar-adoption-track { position:relative; height:18px; overflow:hidden; border-radius:4px; background:#D7A47D; }
+    .avatar-adoption-used { position:absolute; inset:0 auto 0 0; min-width:0; background:#138A72; }
+    .avatar-engineer-value { color:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; text-align:right; }
+    .avatar-engineer-value strong { display:block; color:var(--ink); font-size:14px; }
+    .avatar-chart-legend { display:flex; flex-wrap:wrap; gap:12px; margin:0 0 10px; color:var(--muted); font-size:11px; }
+    .avatar-chart-legend span { display:inline-flex; align-items:center; gap:5px; }
+    .avatar-swatch { width:12px; height:12px; border-radius:3px; background:#D7A47D; }
+    .avatar-swatch.used { background:#138A72; }
+    .avatar-feedback-meter { position:relative; display:flex; height:28px; overflow:hidden; border-radius:4px; background:#D8DEE3; }
+    .avatar-feedback-positive { background:#138A72; }
+    .avatar-feedback-negative { background:#C85C4A; }
+    .avatar-feedback-labels { display:flex; justify-content:space-between; gap:12px; margin-top:8px; font-size:12px; font-weight:700; font-variant-numeric:tabular-nums; }
+    .avatar-breakdown { margin-top:20px; padding-top:16px; border-top:1px solid var(--line); }
+    .avatar-breakdown h4 { margin:0 0 9px; font-size:13px; }
+    .avatar-breakdown-row { display:grid; grid-template-columns:minmax(72px,105px) minmax(80px,1fr) 40px; align-items:center; gap:7px; margin:7px 0; color:var(--muted); font-size:11px; }
+    .avatar-mini-track { height:10px; overflow:hidden; border-radius:3px; background:#E4E8EB; }
+    .avatar-mini-track i { display:block; height:100%; border-radius:3px; background:#0873B9; }
+    .avatar-breakdown-row strong { color:var(--ink); font-variant-numeric:tabular-nums; text-align:right; }
+    .avatar-trend-wrap { overflow-x:auto; }
+    .avatar-trend { display:grid; grid-template-columns:repeat(12,minmax(44px,1fr)); align-items:end; gap:7px; min-width:600px; height:190px; padding-top:8px; border-bottom:1px solid var(--line); }
+    .avatar-trend-column { display:grid; grid-template-rows:1fr auto auto; align-items:end; height:100%; min-width:0; text-align:center; }
+    .avatar-trend-bar { width:100%; max-width:34px; min-height:2px; margin:0 auto; border-radius:4px 4px 0 0; background:#0873B9; }
+    .avatar-trend-value { padding-top:5px; color:var(--ink); font-size:11px; font-weight:700; font-variant-numeric:tabular-nums; }
+    .avatar-trend-date { padding:4px 0 6px; color:var(--muted); font-size:10px; }
+    .avatar-empty { padding:28px 0; color:var(--muted); font-size:13px; text-align:center; }
     .engineer-status-panel { overflow:hidden; }
     .engineer-status-panel iframe { display:block; width:100%; height:calc(100vh - 190px); min-height:620px; border:0; background:#120805; }
     dialog { display:flex; flex-direction:column; width:min(700px,calc(100% - 28px)); max-height:84vh; padding:0; color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:8px; box-shadow:0 24px 70px rgba(21,28,39,.4); overflow:hidden; }
@@ -304,6 +352,12 @@
       .activity-chart-row { grid-template-columns:minmax(90px,120px) minmax(70px,1fr) 62px; gap:7px; }
       .activity-table-wrap { overflow:auto; }
       .activity-table { min-width:640px; }
+      .avatar-summary { grid-template-columns:1fr 1fr; }
+      .avatar-grid { grid-template-columns:1fr; }
+      .avatar-section + .avatar-section { border-left:0; border-top:1px solid var(--line); }
+      .avatar-toolbar { align-items:stretch; }
+      .avatar-search { min-width:0; }
+      .avatar-engineer-row { grid-template-columns:minmax(85px,120px) minmax(80px,1fr) 72px; gap:7px; }
     }
   </style>
 </head>
@@ -316,8 +370,29 @@
       <button class="view-tab" id="yearly-tab" data-view="yearly" type="button" role="tab" aria-selected="false" aria-controls="yearly-view" tabindex="-1">Yearly issues</button>
       <button class="view-tab" id="overview-tab" data-view="overview" type="button" role="tab" aria-selected="false" aria-controls="overview-view" tabindex="-1">Issues at a glance</button>
       <button class="view-tab" id="turnaround-tab" data-view="turnaround" type="button" role="tab" aria-selected="false" aria-controls="turnaround-view" tabindex="-1">Issue turnaround time</button>
+      <button class="view-tab" id="avatar-tab" data-view="avatar" type="button" role="tab" aria-selected="false" aria-controls="avatar-view" tabindex="-1">AVATAR usage</button>
       <button class="view-tab" id="engineer-status-tab" data-view="engineer-status" type="button" role="tab" aria-selected="false" aria-controls="engineer-status-view" tabindex="-1">Engineer status</button>
     </div>
+    <section class="panel" id="avatar-view" role="tabpanel" aria-labelledby="avatar-tab" hidden>
+      <div class="panel-head"><h2>AVATAR usage</h2><span id="avatar-updated">AI triage adoption by engineer</span></div>
+      <div class="toolbar avatar-toolbar">
+        <div class="avatar-period-control" id="avatar-period-control" role="group" aria-label="AVATAR usage period"><button type="button" data-period="week" aria-pressed="false">This week</button><button type="button" data-period="month" aria-pressed="false">This month</button><button type="button" data-period="year" aria-pressed="true">This year</button></div>
+        <label>Engineer <input class="avatar-search" id="avatar-engineer-search" type="search" placeholder="Find an engineer" aria-label="Filter AVATAR adoption by engineer"></label>
+      </div>
+      <p class="avatar-status" id="avatar-status" role="status" aria-live="polite">Select this tab to load AVATAR usage.</p>
+      <div class="avatar-summary" aria-label="AVATAR usage summary">
+        <div class="avatar-stat"><span>Adoption rate</span><strong id="avatar-adoption-rate">-</strong><small>IPS cases using AVATAR</small></div>
+        <div class="avatar-stat"><span>Covered cases</span><strong id="avatar-covered-cases">-</strong><small id="avatar-covered-detail">AVATAR / created IPS</small></div>
+        <div class="avatar-stat"><span>AVATAR uses</span><strong id="avatar-use-count">-</strong><small id="avatar-mode-detail">Analyses and chats</small></div>
+        <div class="avatar-stat"><span>Active users</span><strong id="avatar-active-users">-</strong><small>Unique accounts in period</small></div>
+      </div>
+      <p class="avatar-definition" id="avatar-definition"></p>
+      <div class="avatar-grid">
+        <section class="avatar-section" aria-labelledby="avatar-engineer-title"><div class="avatar-section-head"><h3 id="avatar-engineer-title">Engineer adoption</h3><span id="avatar-engineer-caption">Issues created in period</span></div><div class="avatar-chart-legend" aria-label="Adoption legend"><span><i class="avatar-swatch used" aria-hidden="true"></i>Used AVATAR</span><span><i class="avatar-swatch" aria-hidden="true"></i>No AVATAR activity</span></div><div class="avatar-engineer-chart" id="avatar-engineer-chart" role="img" aria-label="IPS cases with and without AVATAR use by engineer"></div></section>
+        <section class="avatar-section" aria-labelledby="avatar-feedback-title"><div class="avatar-section-head"><h3 id="avatar-feedback-title">Feedback quality</h3><span id="avatar-feedback-caption">Thumbs and skill ratings</span></div><div class="avatar-feedback-meter" id="avatar-feedback-meter"><div class="avatar-feedback-positive" id="avatar-feedback-positive"></div><div class="avatar-feedback-negative" id="avatar-feedback-negative"></div></div><div class="avatar-feedback-labels"><span id="avatar-positive-label">Helpful -</span><span id="avatar-negative-label">Not helpful -</span></div><div class="avatar-breakdown"><h4>AVATAR use mode</h4><div id="avatar-use-mode"></div></div><div class="avatar-breakdown"><h4>Technology</h4><div id="avatar-technology"></div></div></section>
+      </div>
+      <section class="avatar-section" aria-labelledby="avatar-trend-title"><div class="avatar-section-head"><h3 id="avatar-trend-title">12-week usage momentum</h3><span>Unique IPS cases and total AVATAR uses by week</span></div><div class="avatar-trend-wrap"><div class="avatar-trend" id="avatar-trend" role="img" aria-label="AVATAR uses over the last 12 weeks"></div></div></section>
+    </section>
     <section class="panel engineer-status-panel" id="engineer-status-view" role="tabpanel" aria-labelledby="engineer-status-tab" hidden>
       <div class="panel-head"><h2>Engineer status</h2><span>Traditional Chinese profile and live workload</span></div>
       <iframe id="engineer-status-frame" title="Engineer status profile" src="about:blank" loading="lazy"></iframe>
@@ -451,6 +526,9 @@
     let currentYearlyIssues = null;
     let issueOverviewLoaded = false;
     let issueOverviewLoading = false;
+    let currentAvatarUsage = null;
+    let currentAvatarPeriod = 'year';
+    let avatarUsageLoading = false;
     const yearlySortStates = {
       engineer: { key: yearlyEngineerSort, direction: yearlyEngineerSort === 'name' ? 'asc' : 'desc', clickedKey: null },
       customer: { key: yearlyCustomerSort, direction: yearlyCustomerSort === 'name' ? 'asc' : 'desc', clickedKey: null },
@@ -1032,29 +1110,104 @@
               status.classList.add('error'); status.textContent = `Unable to load yearly issues: ${error.message}`;
             } finally { yearlyLoading = false; }
           }
+          function renderAvatarBreakdown(items, containerId) {
+            const rows = Array.isArray(items) ? items.filter(item => Number(item.uses || 0) > 0) : [];
+            const maximum = Math.max(...rows.map(item => Number(item.uses || 0)), 1);
+            document.querySelector(containerId).innerHTML = rows.length ? rows.slice(0, 6).map(item => {
+              const width = Math.max(2, Number(item.uses || 0) / maximum * 100);
+              return `<div class="avatar-breakdown-row"><span>${esc(item.name || 'Other')}</span><div class="avatar-mini-track"><i style="width:${width}%"></i></div><strong>${Number(item.uses || 0).toLocaleString()}</strong></div>`;
+            }).join('') : '<div class="avatar-empty">No activity in this period.</div>';
+          }
+          function renderAvatarUsage() {
+            if (!currentAvatarUsage) return;
+            const period = currentAvatarUsage.periods?.[currentAvatarPeriod] || {};
+            const engineers = Array.isArray(period.engineers) ? period.engineers : [];
+            const search = document.querySelector('#avatar-engineer-search').value.trim().toLowerCase();
+            const visibleEngineers = engineers.filter(row => !search || String(row.engineer || '').toLowerCase().includes(search));
+            const maximumIssues = Math.max(...visibleEngineers.map(row => Number(row.total_issues || 0)), 1);
+            const periodStart = period.start ? new Date(`${period.start}T00:00:00`).toLocaleDateString() : '-';
+            const periodEnd = period.end_exclusive ? new Date(new Date(`${period.end_exclusive}T00:00:00`).getTime() - 1).toLocaleDateString() : '-';
+            document.querySelectorAll('#avatar-period-control button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.period === currentAvatarPeriod)));
+            document.querySelector('#avatar-adoption-rate').textContent = `${Number(period.adoption_rate || 0).toFixed(1)}%`;
+            document.querySelector('#avatar-covered-cases').textContent = `${Number(period.avatar_issues || 0).toLocaleString()} / ${Number(period.total_issues || 0).toLocaleString()}`;
+            document.querySelector('#avatar-covered-detail').textContent = `${Number(period.manual_issues || 0).toLocaleString()} cases without AVATAR`;
+            document.querySelector('#avatar-use-count').textContent = Number(period.uses || 0).toLocaleString();
+            document.querySelector('#avatar-mode-detail').textContent = `${Number(period.analyses || 0).toLocaleString()} analyses · ${Number(period.chats || 0).toLocaleString()} chats`;
+            document.querySelector('#avatar-active-users').textContent = Number(period.active_users || 0).toLocaleString();
+            document.querySelector('#avatar-definition').textContent = currentAvatarUsage.definition || '';
+            document.querySelector('#avatar-engineer-caption').textContent = `${periodStart} to ${periodEnd}`;
+            document.querySelector('#avatar-engineer-chart').innerHTML = visibleEngineers.length ? visibleEngineers.map(row => {
+              const barWidth = Math.max(3, Number(row.total_issues || 0) / maximumIssues * 100);
+              const usedWidth = Math.min(100, Number(row.adoption_rate || 0));
+              return `<div class="avatar-engineer-row"><span class="avatar-engineer-name">${engineerIdentityHtml(row.engineer)}</span><div class="avatar-adoption-track" style="width:${barWidth}%" title="${Number(row.avatar_issues || 0)} of ${Number(row.total_issues || 0)} cases used AVATAR"><div class="avatar-adoption-used" style="width:${usedWidth}%"></div></div><span class="avatar-engineer-value"><strong>${Number(row.adoption_rate || 0).toFixed(1)}%</strong>${Number(row.avatar_issues || 0)}/${Number(row.total_issues || 0)}</span></div>`;
+            }).join('') : '<div class="avatar-empty">No engineers have IPS cases matching this filter and period.</div>';
+
+            const feedback = period.feedback || {};
+            const feedbackTotal = Number(feedback.signals || 0);
+            const positive = Number(feedback.positive || 0);
+            const negative = Number(feedback.negative || 0);
+            document.querySelector('#avatar-feedback-positive').style.width = `${feedbackTotal ? positive / feedbackTotal * 100 : 0}%`;
+            document.querySelector('#avatar-feedback-negative').style.width = `${feedbackTotal ? negative / feedbackTotal * 100 : 0}%`;
+            document.querySelector('#avatar-positive-label').textContent = `Helpful ${positive.toLocaleString()}`;
+            document.querySelector('#avatar-negative-label').textContent = `Not helpful ${negative.toLocaleString()}`;
+            document.querySelector('#avatar-feedback-caption').textContent = feedbackTotal ? `${feedbackTotal.toLocaleString()} rated signals` : 'No rated feedback in this period';
+            renderAvatarBreakdown(period.use_modes, '#avatar-use-mode');
+            renderAvatarBreakdown(period.technologies, '#avatar-technology');
+
+            const trend = Array.isArray(currentAvatarUsage.trend) ? currentAvatarUsage.trend : [];
+            const maximumUses = Math.max(...trend.map(item => Number(item.uses || 0)), 1);
+            document.querySelector('#avatar-trend').innerHTML = trend.map(item => {
+              const label = new Date(`${item.week}T00:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+              const height = Math.max(2, Number(item.uses || 0) / maximumUses * 100);
+              return `<div class="avatar-trend-column" title="Week of ${label}: ${Number(item.uses || 0)} uses, ${Number(item.avatar_cases || 0)} IPS cases, ${Number(item.active_users || 0)} users"><div class="avatar-trend-bar" style="height:${height}%"></div><span class="avatar-trend-value">${Number(item.uses || 0)}</span><span class="avatar-trend-date">${esc(label)}</span></div>`;
+            }).join('');
+          }
+          async function loadAvatarUsage() {
+            if (avatarUsageLoading || currentAvatarUsage) return;
+            avatarUsageLoading = true;
+            const status = document.querySelector('#avatar-status');
+            status.classList.remove('error'); status.textContent = 'Loading AVATAR usage...';
+            try {
+              const response = await fetch(`${API_BASE}/api/avatar-usage`, { cache: 'no-store' });
+              const payload = await response.json();
+              if (!response.ok) throw new Error(payload.message || `HTTP ${response.status}`);
+              currentAvatarUsage = payload;
+              renderAvatarUsage();
+              document.querySelector('#avatar-updated').textContent = `Updated ${new Date(payload.generated_at).toLocaleString()}`;
+              status.textContent = `${Object.keys(payload.periods || {}).length} calendar views · ${payload.trend?.length || 0} usage weeks`;
+            } catch (error) {
+              status.classList.add('error'); status.textContent = `Unable to load AVATAR usage: ${error.message}`;
+            } finally {
+              avatarUsageLoading = false;
+            }
+          }
           function selectDashboardView(view) {
             const activity = view === 'activity';
             const loading = view === 'loading';
             const overview = view === 'overview';
             const turnaround = view === 'turnaround';
+            const avatar = view === 'avatar';
             const engineerStatus = view === 'engineer-status';
             document.querySelector('#activity-tab').setAttribute('aria-selected', String(activity));
             document.querySelector('#loading-tab').setAttribute('aria-selected', String(loading));
             document.querySelector('#yearly-tab').setAttribute('aria-selected', String(view === 'yearly'));
             document.querySelector('#overview-tab').setAttribute('aria-selected', String(overview));
             document.querySelector('#turnaround-tab').setAttribute('aria-selected', String(turnaround));
+            document.querySelector('#avatar-tab').setAttribute('aria-selected', String(avatar));
             document.querySelector('#engineer-status-tab').setAttribute('aria-selected', String(engineerStatus));
             document.querySelector('#activity-tab').tabIndex = activity ? 0 : -1;
             document.querySelector('#loading-tab').tabIndex = loading ? 0 : -1;
             document.querySelector('#yearly-tab').tabIndex = view === 'yearly' ? 0 : -1;
             document.querySelector('#overview-tab').tabIndex = overview ? 0 : -1;
             document.querySelector('#turnaround-tab').tabIndex = turnaround ? 0 : -1;
+            document.querySelector('#avatar-tab').tabIndex = avatar ? 0 : -1;
             document.querySelector('#engineer-status-tab').tabIndex = engineerStatus ? 0 : -1;
             document.querySelector('#activity-view').hidden = !activity;
             document.querySelector('#loading-view').hidden = !loading;
             document.querySelector('#yearly-view').hidden = view !== 'yearly';
             document.querySelector('#overview-view').hidden = !overview;
             document.querySelector('#turnaround-view').hidden = !turnaround;
+            document.querySelector('#avatar-view').hidden = !avatar;
             document.querySelector('#engineer-status-view').hidden = !engineerStatus;
             if (engineerStatus) {
               const frame = document.querySelector('#engineer-status-frame');
@@ -1062,6 +1215,7 @@
             }
             if (activity && !currentActivity.sheets.length) loadActivity();
             if (overview) loadIssueOverview();
+            if (avatar) loadAvatarUsage();
             if ((view === 'yearly' || turnaround) && !yearlyLoaded) loadYearlyIssues(document.querySelector('#yearly-year').value || savedViewState.yearlyYear || '');
             if (turnaround && yearlyLoaded) renderTurnaround();
           }
@@ -1223,6 +1377,13 @@
         });
         document.querySelector('#yearly-year').addEventListener('change', event => loadYearlyIssues(event.target.value));
         document.querySelector('#tat-year').addEventListener('change', event => loadYearlyIssues(event.target.value));
+        document.querySelector('#avatar-period-control').addEventListener('click', event => {
+          const button = event.target.closest('button[data-period]');
+          if (!button) return;
+          currentAvatarPeriod = button.dataset.period;
+          renderAvatarUsage();
+        });
+        document.querySelector('#avatar-engineer-search').addEventListener('input', renderAvatarUsage);
         document.querySelector('#tat-reporter-filter').addEventListener('input', renderTurnaround);
         document.querySelector('#tat-customer-filter').addEventListener('input', renderTurnaround);
         document.querySelector('#tat-team-filter').addEventListener('change', renderTurnaround);
