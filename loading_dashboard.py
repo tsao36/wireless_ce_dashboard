@@ -907,7 +907,13 @@ def _build_avatar_usage_payload(issue_rows: list[dict], use_rows: list[dict], fe
         lowered = engineer.casefold()
         if "unassigned" in lowered or lowered.startswith("sys_") or lowered.startswith("google2jira"):
             continue
-        issues.append({"engineer": engineer, "case_number": case_number, "issue_day": issue_day})
+        issues.append({
+            "engineer": engineer,
+            "case_number": case_number,
+            "issue_day": issue_day,
+            "title": str(row.get("title") or "").strip(),
+            "url": str(row.get("url") or "").strip(),
+        })
 
     uses: list[dict] = []
     for row in use_rows:
@@ -956,12 +962,26 @@ def _build_avatar_usage_payload(issue_rows: list[dict], use_rows: list[dict], fe
         for engineer, engineer_cases in cases_by_engineer.items():
             avatar_issues = len(engineer_cases & used_cases)
             total_issues = len(engineer_cases)
+            issue_details: dict[str, dict] = {}
+            for row in period_issues:
+                if row["engineer"] != engineer or row["case_number"] not in engineer_cases:
+                    continue
+                case_number = row["case_number"]
+                current = issue_details.get(case_number, {})
+                issue_details[case_number] = {
+                    "ips_case_number": case_number,
+                    "created": row["issue_day"].isoformat(),
+                    "title": row["title"] or current.get("title", ""),
+                    "url": row["url"] or current.get("url", ""),
+                    "used_avatar": case_number in used_cases,
+                }
             engineers.append({
                 "engineer": engineer,
                 "total_issues": total_issues,
                 "avatar_issues": avatar_issues,
                 "manual_issues": total_issues - avatar_issues,
                 "adoption_rate": round(avatar_issues * 100 / total_issues, 1) if total_issues else 0.0,
+                "issues": sorted(issue_details.values(), key=lambda row: (-int(row["used_avatar"]), row["ips_case_number"])),
             })
         engineers.sort(key=lambda row: (-row["adoption_rate"], -row["avatar_issues"], row["engineer"].casefold()))
 
@@ -1033,19 +1053,21 @@ def _load_avatar_usage() -> dict:
         with connection.cursor() as cursor:
             cursor.execute(
                 "SELECT engineer, ips_case_number::text AS case_number, "
-                "COALESCE(ips_created_date, jira_created_date)::date AS issue_day "
+                "COALESCE(ips_created_date, jira_created_date)::date AS issue_day, "
+                "ips_title AS title, ips_url AS url "
                 "FROM ips_jira_bugs_v2 "
                 "WHERE ips_case_number IS NOT NULL AND COALESCE(ips_created_date, jira_created_date)::date >= %s "
                 "UNION ALL "
                 "SELECT engineer, ips_case_number::text AS case_number, "
-                "COALESCE(ips_created_date, jira_created_date)::date AS issue_day "
+                "COALESCE(ips_created_date, jira_created_date)::date AS issue_day, "
+                "ips_title AS title, ips_url AS url "
                 "FROM ips_jira_bugs "
                 "WHERE ips_case_number IS NOT NULL AND COALESCE(ips_created_date, jira_created_date)::date >= %s",
                 (query_start, query_start),
             )
             issue_rows = [
-                {"engineer": engineer, "case_number": case_number, "issue_day": issue_day}
-                for engineer, case_number, issue_day in cursor.fetchall()
+                {"engineer": engineer, "case_number": case_number, "issue_day": issue_day, "title": title, "url": url}
+                for engineer, case_number, issue_day, title, url in cursor.fetchall()
             ]
             cursor.execute(
                 "SELECT day, user_name, case_nbr, use_kind, technology, uses, analyses, chats "

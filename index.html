@@ -244,7 +244,9 @@
     .avatar-section-head h3 { margin:0; font-size:16px; }
     .avatar-section-head span { color:var(--muted); font-size:11px; text-align:right; }
     .avatar-engineer-chart { display:grid; gap:8px; max-height:560px; padding-right:5px; overflow:auto; }
+    .avatar-engineer-chart.has-expanded-engineer { max-height:none; overflow:visible; }
     .avatar-engineer-header { position:sticky; top:0; z-index:2; padding:6px 0; background:#fff; border-bottom:1px solid var(--line); }
+    .avatar-engineer-chart.has-expanded-engineer .avatar-engineer-header { position:static; }
     .avatar-engineer-header .avatar-sort-button { padding:2px 0; border:0; color:var(--muted); background:transparent; font:700 11px "Segoe UI",Tahoma,sans-serif; cursor:pointer; }
     .avatar-engineer-header .avatar-sort-button:hover,.avatar-engineer-header .avatar-sort-button:focus-visible { color:var(--accent); outline:2px solid var(--accent); outline-offset:2px; }
     .avatar-engineer-header .avatar-sort-button[data-direction="ascending"]::after { content:" ▲"; }
@@ -252,6 +254,20 @@
     .avatar-engineer-header > :last-child { text-align:right; }
     .avatar-engineer-row,.avatar-engineer-header { display:grid; grid-template-columns:minmax(110px,180px) minmax(110px,1fr) 86px; align-items:center; gap:10px; min-height:30px; }
     .avatar-engineer-name { min-width:0; font-size:13px; font-weight:700; overflow-wrap:anywhere; }
+    .avatar-engineer-name-button { max-width:100%; padding:3px 0; border:0; color:var(--ink); background:transparent; font:inherit; text-align:left; text-decoration:underline; text-decoration-style:dotted; text-underline-offset:3px; overflow-wrap:anywhere; cursor:pointer; }
+    .avatar-engineer-name-button:hover,.avatar-engineer-name-button:focus-visible { color:var(--accent); outline:2px solid var(--accent); outline-offset:2px; }
+    .avatar-engineer-name-button::after { content:" +"; color:var(--muted); font-weight:400; }
+    .avatar-engineer-name-button[aria-expanded="true"]::after { content:" −"; }
+    .avatar-engineer-issues { grid-column:1 / -1; padding:10px 12px; border-left:3px solid #138A72; background:#F0F3F5; }
+    .avatar-engineer-issues-summary { margin:0 0 8px; color:var(--muted); font-size:11px; font-weight:700; }
+    .avatar-engineer-issues-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:6px 14px; margin:0; padding:0; list-style:none; }
+    .avatar-engineer-issue { min-width:0; padding:7px 0; border-bottom:1px solid #d8dce4; }
+    .avatar-engineer-issue:last-child { border-bottom:0; }
+    .avatar-engineer-issue-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    .avatar-engineer-issue-head a,.avatar-engineer-issue-head strong { min-width:0; color:var(--ink); font-size:12px; overflow-wrap:anywhere; }
+    .avatar-usage-badge { flex:0 0 auto; padding:2px 6px; border-radius:3px; color:#176B5B; background:#D6EEE8; font-size:10px; font-weight:700; white-space:nowrap; }
+    .avatar-usage-badge.not-used { color:#8A3F31; background:#F3DDD7; }
+    .avatar-engineer-issue-title { margin-top:4px; color:var(--muted); font-size:11px; line-height:1.35; overflow-wrap:anywhere; }
     .avatar-adoption-track { position:relative; height:18px; overflow:hidden; border-radius:4px; background:#D7A47D; }
     .avatar-adoption-used { position:absolute; inset:0 auto 0 0; min-width:0; background:#138A72; }
     .avatar-engineer-value { color:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; text-align:right; }
@@ -535,6 +551,7 @@
     let currentAvatarUsage = null;
     let currentAvatarPeriod = 'year';
     let avatarUsageLoading = false;
+    let expandedAvatarEngineer = '';
     const avatarEngineerSort = { key: 'adoption_rate', direction: 'desc' };
     const yearlySortStates = {
       engineer: { key: yearlyEngineerSort, direction: yearlyEngineerSort === 'name' ? 'asc' : 'desc', clickedKey: null },
@@ -1153,10 +1170,24 @@
               return `<button class="avatar-sort-button" type="button" data-sort-key="${key}"${direction ? ` data-direction="${direction}"` : ''} aria-label="Sort by ${label}${direction ? `, currently ${direction}` : ''}">${label}</button>`;
             };
             const avatarHeader = `<div class="avatar-engineer-header"><span>${avatarSortHeader('Engineer', 'engineer')}</span><span>${avatarSortHeader('Cases', 'total_issues')}</span><span>${avatarSortHeader('Adoption', 'adoption_rate')}</span></div>`;
+            document.querySelector('#avatar-engineer-chart').classList.toggle('has-expanded-engineer', Boolean(expandedAvatarEngineer));
             document.querySelector('#avatar-engineer-chart').innerHTML = visibleEngineers.length ? avatarHeader + visibleEngineers.map(row => {
+              const engineer = String(row.engineer || '');
+              const expanded = expandedAvatarEngineer === engineer;
               const barWidth = Math.max(3, Number(row.total_issues || 0) / maximumIssues * 100);
               const usedWidth = Math.min(100, Number(row.adoption_rate || 0));
-              return `<div class="avatar-engineer-row"><span class="avatar-engineer-name">${engineerIdentityHtml(row.engineer)}</span><div class="avatar-adoption-track" style="width:${barWidth}%" title="${Number(row.avatar_issues || 0)} of ${Number(row.total_issues || 0)} cases used AVATAR"><div class="avatar-adoption-used" style="width:${usedWidth}%"></div></div><span class="avatar-engineer-value"><strong>${Number(row.adoption_rate || 0).toFixed(1)}%</strong>${Number(row.avatar_issues || 0)}/${Number(row.total_issues || 0)}</span></div>`;
+              const detailItems = Array.isArray(row.issues) ? row.issues : [];
+              const details = detailItems.map(issue => {
+                const ips = String(issue.ips_case_number || '');
+                const issueLink = /^https:\/\/[^/]+/i.test(String(issue.url || ''))
+                  ? `<a href="${esc(issue.url)}" target="_blank" rel="noopener noreferrer">IPS ${esc(ips)}</a>`
+                  : `<strong>IPS ${esc(ips)}</strong>`;
+                const used = Boolean(issue.used_avatar);
+                return `<li class="avatar-engineer-issue"><div class="avatar-engineer-issue-head">${issueLink}<span class="avatar-usage-badge${used ? '' : ' not-used'}">${used ? 'Used AVATAR' : 'Not used'}</span></div><div class="avatar-engineer-issue-title">${esc(issue.title || `Created ${issue.created || '-'}`)}</div></li>`;
+              }).join('');
+              const usedIssueCount = detailItems.filter(issue => Boolean(issue.used_avatar)).length;
+              const detail = expanded ? `<div class="avatar-engineer-issues"><p class="avatar-engineer-issues-summary">${detailItems.length} tracked IPS issues · ${usedIssueCount} used AVATAR · ${detailItems.length - usedIssueCount} not used</p><ul class="avatar-engineer-issues-list">${details || '<li class="avatar-engineer-issue">No IPS details available.</li>'}</ul></div>` : '';
+              return `<div class="avatar-engineer-row"><span class="avatar-engineer-name"><button class="avatar-engineer-name-button" type="button" data-avatar-engineer="${esc(engineer)}" aria-expanded="${expanded}">${engineerIdentityHtml(engineer)}</button></span><div class="avatar-adoption-track" style="width:${barWidth}%" title="${Number(row.avatar_issues || 0)} of ${Number(row.total_issues || 0)} cases used AVATAR"><div class="avatar-adoption-used" style="width:${usedWidth}%"></div></div><span class="avatar-engineer-value"><strong>${Number(row.adoption_rate || 0).toFixed(1)}%</strong>${Number(row.avatar_issues || 0)}/${Number(row.total_issues || 0)}</span>${detail}</div>`;
             }).join('') : '<div class="avatar-empty">No engineers have IPS cases matching this filter and period.</div>';
 
             const feedback = period.feedback || {};
@@ -1402,6 +1433,12 @@
         });
         document.querySelector('#avatar-engineer-search').addEventListener('input', renderAvatarUsage);
         document.querySelector('#avatar-engineer-chart').addEventListener('click', event => {
+          const engineerButton = event.target.closest('button[data-avatar-engineer]');
+          if (engineerButton) {
+            expandedAvatarEngineer = expandedAvatarEngineer === engineerButton.dataset.avatarEngineer ? '' : engineerButton.dataset.avatarEngineer;
+            renderAvatarUsage();
+            return;
+          }
           const button = event.target.closest('button[data-sort-key]');
           if (!button) return;
           const key = button.dataset.sortKey;

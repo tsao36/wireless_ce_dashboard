@@ -53,6 +53,11 @@ class AvatarUsageTests(unittest.TestCase):
         self.assertEqual(week["adoption_rate"], 50.0)
         self.assertEqual(week["uses"], 2)
         self.assertEqual(week["feedback"], {"positive": 2, "negative": 1, "signals": 3})
+        alex = next(row for row in week["engineers"] if row["engineer"] == "Alex Example")
+        self.assertEqual(
+            [(row["ips_case_number"], row["used_avatar"]) for row in alex["issues"]],
+            [("101", True), ("102", False)],
+        )
 
         month = payload["periods"]["month"]
         self.assertEqual(month["total_issues"], 3)
