@@ -83,6 +83,28 @@ ACTIVITY_WORKBOOK_REFRESH_HOURS = float(os.environ.get("CFE_ACTIVITY_WORKBOOK_RE
 PRIZE_ALBUM_STATE_PATH = ROOT / "cache" / "prize_album_state.json"
 PRIZE_LIKES_PATH = ROOT / "cache" / "prize_likes.json"
 PRIZE_LIKES_LOCK = threading.Lock()
+AVATAR_NON_USE_DIR = Path(
+    os.environ.get("AVATAR_NON_USE_REASONS_DIR", str(ROOT / "cache" / "avatar_non_use_reasons"))
+)
+if not AVATAR_NON_USE_DIR.is_absolute():
+    AVATAR_NON_USE_DIR = ROOT / AVATAR_NON_USE_DIR
+AVATAR_NON_USE_LOCK = threading.Lock()
+AVATAR_NON_USE_REASONS = (
+    ("missing_skill", "No matching skill.md for this domain/issue"),
+    ("skill_inaccurate", "Existing skill.md gave unhelpful or inaccurate analysis"),
+    ("auto_apply_failed", "AVATAR did not auto-trigger or failed to run"),
+    ("insufficient_debug_data", "Insufficient debug data / waiting on customer logs"),
+    ("unsupported_log_format", "Unsupported log or attachment format"),
+    ("simple_or_known_issue", "Known/trivial issue — faster to handle manually"),
+    ("non_technical_or_admin", "Non-technical, process, or customer-info-only case"),
+    ("forgot_or_habit", "Forgot to run AVATAR / manual workflow habit"),
+    ("tool_access_or_slow", "AVATAR unavailable, too slow, or access issue"),
+    ("other", "Other (see note)"),
+)
+AVATAR_NON_USE_REASON_MAP = dict(AVATAR_NON_USE_REASONS)
+AVATAR_INELIGIBLE_REASON_CODES = frozenset({"insufficient_debug_data", "non_technical_or_admin"})
+AVATAR_WAITING_LOGS_REASON_CODE = "insufficient_debug_data"
+AVATAR_LEGACY_REASON_ALIASES = {"no_logs_or_unsupported": "insufficient_debug_data"}
 # Only local copies can be served by the static handler; resolving a UNC path is a slow network call.
 BLOCKED_STATIC_PATHS = {
     path.resolve()
@@ -891,8 +913,113 @@ def _avatar_period_ranges(as_of: date) -> dict[str, tuple[date, date]]:
     }
 
 
-def _build_avatar_usage_payload(issue_rows: list[dict], use_rows: list[dict], feedback_rows: list[dict], as_of: date | None = None) -> dict:
+def _avatar_non_use_month(issue_created: object, fallback: date | None = None) -> str:
+    text = str(issue_created or "").strip()
+    match = re.match(r"^(\d{4}-\d{2})(?:-\d{2})?$", text)
+    if match:
+        year, month = map(int, match.group(1).split("-"))
+        if 2000 <= year <= 2200 and 1 <= month <= 12:
+            return match.group(1)
+    return (fallback or date.today()).strftime("%Y-%m")
+
+
+def _read_avatar_non_use_reasons(store_dir: Path | None = None) -> dict[str, dict]:
+    target_dir = store_dir or AVATAR_NON_USE_DIR
+    if not target_dir.is_dir():
+        return {}
+    records: dict[str, dict] = {}
+    with AVATAR_NON_USE_LOCK:
+        for path in sorted(target_dir.glob("????-??.json")):
+            data = _read_json(path)
+            if not isinstance(data, dict):
+                continue
+            reasons = data.get("reasons")
+            if not isinstance(reasons, dict):
+                continue
+            for raw_case, entry in reasons.items():
+                if not isinstance(entry, dict):
+                    continue
+                case_number = _normalize_avatar_case_number(entry.get("ips_case_number") or raw_case)
+                raw_code = str(entry.get("reason_code") or "").strip()
+                code = AVATAR_LEGACY_REASON_ALIASES.get(raw_code, raw_code)
+                if not case_number or code not in AVATAR_NON_USE_REASON_MAP:
+                    continue
+                records[case_number] = {
+                    "ips_case_number": case_number,
+                    "engineer": str(entry.get("engineer") or "").strip(),
+                    "issue_created": str(entry.get("issue_created") or "").strip(),
+                    "issue_title": str(entry.get("issue_title") or "").strip(),
+                    "reason_code": code,
+                    "reason_label": AVATAR_NON_USE_REASON_MAP[code],
+                    "note": str(entry.get("note") or "").strip(),
+                    "month": str(entry.get("month") or path.stem),
+                    "updated_at": str(entry.get("updated_at") or "").strip(),
+                }
+    return records
+
+
+def _save_avatar_non_use_reason(payload: dict, store_dir: Path | None = None) -> dict:
+    case_number = _normalize_avatar_case_number(payload.get("ips_case_number"))
+    if not case_number:
+        raise ValueError("A valid IPS case number is required.")
+    reason_code = str(payload.get("reason_code") or "").strip()
+    if reason_code and reason_code not in AVATAR_NON_USE_REASON_MAP:
+        raise ValueError("Select a valid reason.")
+    note = str(payload.get("note") or "").strip()[:300]
+    engineer = str(payload.get("engineer") or "").strip()[:120]
+    issue_created = str(payload.get("issue_created") or "").strip()[:32]
+    issue_title = str(payload.get("issue_title") or "").strip()[:300]
+    month = _avatar_non_use_month(issue_created)
+    target_dir = store_dir or AVATAR_NON_USE_DIR
+    month_path = target_dir / f"{month}.json"
+    timestamp = datetime.now().isoformat(timespec="seconds")
+
+    with AVATAR_NON_USE_LOCK:
+        target_dir.mkdir(parents=True, exist_ok=True)
+        existing = _read_json(month_path)
+        if not isinstance(existing, dict):
+            existing = {}
+        reasons = existing.get("reasons")
+        if not isinstance(reasons, dict):
+            reasons = {}
+        if reason_code:
+            entry = {
+                "ips_case_number": case_number,
+                "engineer": engineer,
+                "issue_created": issue_created,
+                "issue_title": issue_title,
+                "reason_code": reason_code,
+                "reason_label": AVATAR_NON_USE_REASON_MAP[reason_code],
+                "note": note,
+                "month": month,
+                "updated_at": timestamp,
+            }
+            reasons[case_number] = entry
+        else:
+            reasons.pop(case_number, None)
+            entry = None
+        document = {
+            "month": month,
+            "updated_at": timestamp,
+            "reasons": reasons,
+        }
+        temp_path = month_path.with_suffix(".json.tmp")
+        with temp_path.open("w", encoding="utf-8") as handle:
+            json.dump(document, handle, ensure_ascii=False, indent=2)
+        os.replace(temp_path, month_path)
+
+    return {"month": month, "file": month_path.name, "entry": entry}
+
+
+def _build_avatar_usage_payload(
+    issue_rows: list[dict],
+    use_rows: list[dict],
+    feedback_rows: list[dict],
+    as_of: date | None = None,
+    non_use_reasons: dict[str, dict] | None = None,
+) -> dict:
     as_of = as_of or date.today()
+    non_use_reasons = non_use_reasons or {}
     ranges = _avatar_period_ranges(as_of)
     issues: list[dict] = []
     for row in issue_rows:
@@ -967,19 +1094,36 @@ def _build_avatar_usage_payload(issue_rows: list[dict], use_rows: list[dict], fe
                     continue
                 case_number = row["case_number"]
                 current = issue_details.get(case_number, {})
+                saved_reason = non_use_reasons.get(case_number)
                 issue_details[case_number] = {
                     "ips_case_number": case_number,
                     "created": row["issue_day"].isoformat(),
                     "title": row["title"] or current.get("title", ""),
                     "url": row["url"] or current.get("url", ""),
                     "used_avatar": case_number in used_cases,
+                    "non_use_reason": saved_reason if saved_reason and case_number not in used_cases else None,
                 }
+            ineligible_cases = {
+                case_number
+                for case_number in engineer_cases - used_cases
+                if (non_use_reasons.get(case_number) or {}).get("reason_code") in AVATAR_INELIGIBLE_REASON_CODES
+            }
+            waiting_logs_cases = {
+                case_number
+                for case_number in engineer_cases - used_cases
+                if (non_use_reasons.get(case_number) or {}).get("reason_code") == AVATAR_WAITING_LOGS_REASON_CODE
+            }
+            eligible_issues = total_issues - len(ineligible_cases)
             engineers.append({
                 "engineer": engineer,
                 "total_issues": total_issues,
                 "avatar_issues": avatar_issues,
                 "manual_issues": total_issues - avatar_issues,
+                "ineligible_issues": len(ineligible_cases),
+                "waiting_on_logs_issues": len(waiting_logs_cases),
+                "eligible_issues": eligible_issues,
                 "adoption_rate": round(avatar_issues * 100 / total_issues, 1) if total_issues else 0.0,
+                "eligible_adoption_rate": round(avatar_issues * 100 / eligible_issues, 1) if eligible_issues else 0.0,
                 "issues": sorted(issue_details.values(), key=lambda row: (-int(row["used_avatar"]), row["ips_case_number"])),
             })
         engineers.sort(key=lambda row: (-row["adoption_rate"], -row["avatar_issues"], row["engineer"].casefold()))
@@ -993,13 +1137,30 @@ def _build_avatar_usage_payload(issue_rows: list[dict], use_rows: list[dict], fe
         period_feedback = [row for row in feedback if start_day <= row["day"] < end_day]
         all_issue_cases = set().union(*cases_by_engineer.values()) if cases_by_engineer else set()
         avatar_issues = len(all_issue_cases & used_cases)
+        non_use_counts: dict[str, int] = {}
+        period_ineligible_cases: set[str] = set()
+        period_waiting_logs_cases: set[str] = set()
+        for case_number in all_issue_cases - used_cases:
+            entry = non_use_reasons.get(case_number)
+            if entry and entry.get("reason_code") in AVATAR_NON_USE_REASON_MAP:
+                code = entry["reason_code"]
+                non_use_counts[code] = non_use_counts.get(code, 0) + 1
+                if code in AVATAR_INELIGIBLE_REASON_CODES:
+                    period_ineligible_cases.add(case_number)
+                if code == AVATAR_WAITING_LOGS_REASON_CODE:
+                    period_waiting_logs_cases.add(case_number)
+        period_eligible_issues = len(all_issue_cases) - len(period_ineligible_cases)
         payload_periods[period] = {
             "start": start_day.isoformat(),
             "end_exclusive": end_day.isoformat(),
             "total_issues": len(all_issue_cases),
             "avatar_issues": avatar_issues,
             "manual_issues": len(all_issue_cases) - avatar_issues,
+            "ineligible_issues": len(period_ineligible_cases),
+            "waiting_on_logs_issues": len(period_waiting_logs_cases),
+            "eligible_issues": period_eligible_issues,
             "adoption_rate": round(avatar_issues * 100 / len(all_issue_cases), 1) if all_issue_cases else 0.0,
+            "eligible_adoption_rate": round(avatar_issues * 100 / period_eligible_issues, 1) if period_eligible_issues else 0.0,
             "uses": sum(row["uses"] for row in period_uses),
             "analyses": sum(row["analyses"] for row in period_uses),
             "chats": sum(row["chats"] for row in period_uses),
@@ -1012,6 +1173,10 @@ def _build_avatar_usage_payload(issue_rows: list[dict], use_rows: list[dict], fe
             "use_modes": [
                 {"name": name, "uses": total}
                 for name, total in sorted(mode_totals.items(), key=lambda item: (-item[1], item[0].casefold()))
+            ],
+            "non_use_reasons": [
+                {"code": code, "name": AVATAR_NON_USE_REASON_MAP[code], "uses": total}
+                for code, total in sorted(non_use_counts.items(), key=lambda item: (-item[1], item[0]))
             ],
             "feedback": {
                 "positive": sum(row["positive"] for row in period_feedback),
@@ -1036,7 +1201,16 @@ def _build_avatar_usage_payload(issue_rows: list[dict], use_rows: list[dict], fe
     return {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "as_of": as_of.isoformat(),
-        "definition": "Adoption is the share of IPS cases created in the selected calendar period that had AVATAR activity during the same period. Cases are matched by normalized IPS number.",
+        "definition": "Raw adoption = AVATAR cases / all IPS cases. Eligible adoption excludes cases tagged as insufficient debug data or non-technical/admin.",
+        "non_use_reason_options": [
+            {
+                "code": code,
+                "label": label,
+                "ineligible": code in AVATAR_INELIGIBLE_REASON_CODES,
+                "waiting_on_logs": code == AVATAR_WAITING_LOGS_REASON_CODE,
+            }
+            for code, label in AVATAR_NON_USE_REASONS
+        ],
         "periods": payload_periods,
         "trend": trend,
     }
@@ -1094,7 +1268,13 @@ def _load_avatar_usage() -> dict:
             YEARLY_DB_POOL.putconn(connection, close=bool(connection.closed))
         else:
             connection.close()
-    return _build_avatar_usage_payload(issue_rows, use_rows, feedback_rows, today)
+    return _build_avatar_usage_payload(
+        issue_rows,
+        use_rows,
+        feedback_rows,
+        today,
+        non_use_reasons=_read_avatar_non_use_reasons(),
+    )
 
 
 def _initialize_yearly_db_pool() -> None:
@@ -3240,6 +3420,9 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/restart":
             self._restart_server()
             return
+        if parsed.path == "/api/avatar-non-use-reason":
+            self._save_avatar_non_use_reason()
+            return
         if parsed.path == "/api/category-review":
             self._save_category_review()
             return
@@ -3516,6 +3699,24 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
             traceback.print_exc()
             self._send_json(
                 {"message": f"Unable to load AVATAR usage ({type(exc).__name__})."},
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+            )
+
+    def _save_avatar_non_use_reason(self) -> None:
+        length = int(self.headers.get("Content-Length") or 0)
+        if not 0 < length <= 4096:
+            self._send_json({"message": "Invalid request body."}, HTTPStatus.BAD_REQUEST)
+            return
+        try:
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError("Invalid request body.")
+            self._send_json(_save_avatar_non_use_reason(payload))
+        except ValueError as exc:
+            self._send_json({"message": str(exc)}, HTTPStatus.BAD_REQUEST)
+        except Exception as exc:
+            self._send_json(
+                {"message": f"Unable to save reason ({type(exc).__name__})."},
                 HTTPStatus.INTERNAL_SERVER_ERROR,
             )
 

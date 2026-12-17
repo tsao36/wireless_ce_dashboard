@@ -1,7 +1,15 @@
+import json
+import tempfile
 import unittest
 from datetime import date
+from pathlib import Path
 
-from loading_dashboard import _build_avatar_usage_payload, _normalize_avatar_case_number
+from loading_dashboard import (
+    _build_avatar_usage_payload,
+    _normalize_avatar_case_number,
+    _read_avatar_non_use_reasons,
+    _save_avatar_non_use_reason,
+)
 
 
 class AvatarUsageTests(unittest.TestCase):
@@ -68,6 +76,116 @@ class AvatarUsageTests(unittest.TestCase):
         self.assertEqual(month["avatar_issues"], 2)
         self.assertEqual(month["adoption_rate"], 66.7)
         self.assertEqual(len(payload["trend"]), 12)
+
+    def test_non_use_reasons_persist_by_month_and_attach_to_payload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store_dir = Path(tmp)
+            saved = _save_avatar_non_use_reason(
+                {
+                    "ips_case_number": "000102",
+                    "engineer": "Alex Example",
+                    "issue_created": "2026-12-15",
+                    "issue_title": "Wi-Fi roaming drop",
+                    "reason_code": "missing_skill",
+                    "note": "Need 11r roaming skill.md",
+                },
+                store_dir=store_dir,
+            )
+            self.assertEqual(saved["month"], "2026-12")
+            self.assertEqual(saved["file"], "2026-12.json")
+            month_file = store_dir / "2026-12.json"
+            self.assertTrue(month_file.is_file())
+            stored_doc = json.loads(month_file.read_text(encoding="utf-8"))
+            self.assertEqual(stored_doc["reasons"]["102"]["reason_code"], "missing_skill")
+            self.assertEqual(stored_doc["reasons"]["102"]["note"], "Need 11r roaming skill.md")
+
+            reasons = _read_avatar_non_use_reasons(store_dir=store_dir)
+            payload = _build_avatar_usage_payload(
+                issue_rows=[
+                    {"engineer": "Alex Example", "case_number": 102, "issue_day": date(2026, 12, 15)},
+                ],
+                use_rows=[],
+                feedback_rows=[],
+                as_of=date(2026, 12, 16),
+                non_use_reasons=reasons,
+            )
+            self.assertTrue(len(payload["non_use_reason_options"]) >= 5)
+            week = payload["periods"]["week"]
+            self.assertEqual(week["non_use_reasons"][0]["code"], "missing_skill")
+            self.assertEqual(week["non_use_reasons"][0]["uses"], 1)
+            issue = week["engineers"][0]["issues"][0]
+            self.assertEqual(issue["non_use_reason"]["reason_code"], "missing_skill")
+
+            with self.assertRaises(ValueError):
+                _save_avatar_non_use_reason(
+                    {"ips_case_number": "102", "reason_code": "not_a_real_reason"},
+                    store_dir=store_dir,
+                )
+
+            cleared = _save_avatar_non_use_reason(
+                {"ips_case_number": "102", "issue_created": "2026-12-15", "reason_code": ""},
+                store_dir=store_dir,
+            )
+            self.assertIsNone(cleared["entry"])
+            self.assertEqual(_read_avatar_non_use_reasons(store_dir=store_dir), {})
+
+    def test_eligible_adoption_excludes_insufficient_debug_data_but_keeps_unsupported_format(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store_dir = Path(tmp)
+            _save_avatar_non_use_reason(
+                {
+                    "ips_case_number": "102",
+                    "engineer": "Alex Example",
+                    "issue_created": "2026-12-15",
+                    "reason_code": "insufficient_debug_data",
+                    "note": "Waiting on ETL logs",
+                },
+                store_dir=store_dir,
+            )
+            _save_avatar_non_use_reason(
+                {
+                    "ips_case_number": "103",
+                    "engineer": "Alex Example",
+                    "issue_created": "2026-12-15",
+                    "reason_code": "unsupported_log_format",
+                },
+                store_dir=store_dir,
+            )
+            reasons = _read_avatar_non_use_reasons(store_dir=store_dir)
+            payload = _build_avatar_usage_payload(
+                issue_rows=[
+                    {"engineer": "Alex Example", "case_number": 101, "issue_day": date(2026, 12, 14)},
+                    {"engineer": "Alex Example", "case_number": 102, "issue_day": date(2026, 12, 15)},
+                    {"engineer": "Alex Example", "case_number": 103, "issue_day": date(2026, 12, 15)},
+                ],
+                use_rows=[
+                    {
+                        "day": date(2026, 12, 15),
+                        "user_name": "alex",
+                        "case_nbr": "000101",
+                        "use_kind": "analysis",
+                        "technology": "wifi",
+                        "uses": 1,
+                        "analyses": 1,
+                        "chats": 0,
+                    },
+                ],
+                feedback_rows=[],
+                as_of=date(2026, 12, 16),
+                non_use_reasons=reasons,
+            )
+            week = payload["periods"]["week"]
+            # Raw: 1 / 3 = 33.3%; Eligible: 1 / 2 = 50.0% (102 excluded, 103 kept)
+            self.assertEqual(week["total_issues"], 3)
+            self.assertEqual(week["ineligible_issues"], 1)
+            self.assertEqual(week["waiting_on_logs_issues"], 1)
+            self.assertEqual(week["eligible_issues"], 2)
+            self.assertEqual(week["adoption_rate"], 33.3)
+            self.assertEqual(week["eligible_adoption_rate"], 50.0)
+            alex = week["engineers"][0]
+            self.assertEqual(alex["eligible_issues"], 2)
+            self.assertEqual(alex["eligible_adoption_rate"], 50.0)
+            self.assertEqual(alex["waiting_on_logs_issues"], 1)
 
 
 if __name__ == "__main__":
