@@ -4,10 +4,12 @@ import unittest
 from datetime import date
 from pathlib import Path
 
+import avatar_reason_reminder as reminder
 from loading_dashboard import (
     _build_avatar_usage_payload,
     _normalize_avatar_case_number,
     _read_avatar_non_use_reasons,
+    _render_avatar_reason_submit_html,
     _save_avatar_non_use_reason,
 )
 
@@ -186,6 +188,64 @@ class AvatarUsageTests(unittest.TestCase):
             self.assertEqual(alex["eligible_issues"], 2)
             self.assertEqual(alex["eligible_adoption_rate"], 50.0)
             self.assertEqual(alex["waiting_on_logs_issues"], 1)
+
+    def test_reminder_filters_pending_and_renders_dropdown_email(self):
+        payload = _build_avatar_usage_payload(
+            issue_rows=[
+                {"engineer": "Jackx Lee", "case_number": 101, "issue_day": date(2026, 12, 14), "title": "Used case"},
+                {"engineer": "Jackx Lee", "case_number": 102, "issue_day": date(2026, 12, 15), "title": "Needs reason", "url": "https://intel.lightning.force.com/case/102"},
+                {"engineer": "Jackx Lee", "case_number": 103, "issue_day": date(2026, 12, 15), "title": "Already reasoned"},
+            ],
+            use_rows=[
+                {"day": date(2026, 12, 14), "user_name": "jackleex", "case_nbr": "000101", "use_kind": "analysis", "technology": "wifi", "uses": 1, "analyses": 1, "chats": 0},
+            ],
+            feedback_rows=[],
+            as_of=date(2026, 12, 16),
+            non_use_reasons={"103": {"ips_case_number": "103", "reason_code": "missing_skill", "reason_label": "No matching skill.md for this domain/issue"}},
+        )
+        pending = reminder.pending_non_use_issues_by_engineer(payload, period="month")
+        self.assertEqual(list(pending.keys()), ["Jackx Lee"])
+        self.assertEqual([i["ips_case_number"] for i in pending["Jackx Lee"]], ["102"])
+
+        self.assertEqual(
+            reminder.resolve_engineer_email("Jackx Lee", {"jack lee": "Jackx.lee@intel.com"}),
+            "Jackx.lee@intel.com",
+        )
+
+        msg = reminder.build_message(
+            "Jackx Lee",
+            pending["Jackx Lee"],
+            base_url="https://wireless-ce-dashboard.intel.com",
+            sender="bot@intel.com",
+            recipient="Jackx.lee@intel.com",
+            cc=[],
+            subject="Daily 5 PM Reminder",
+            max_issues=25,
+            period="month",
+        )
+        html_body = msg.get_body(("html",)).get_content()
+        self.assertIn("IPS 102", html_body)
+        self.assertIn("Needs reason", html_body)
+        self.assertIn("https://wireless-ce-dashboard.intel.com/api/avatar-non-use-reason-submit?", html_body)
+        self.assertIn("reason_code=insufficient_debug_data", html_body)
+        self.assertIn("reason_code=missing_skill", html_body)
+        self.assertIn("Waiting on logs", html_body)
+        self.assertIn("Other / Add note", html_body)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store_dir = Path(tmp)
+            saved = _save_avatar_non_use_reason(
+                {"ips_case_number": "102", "engineer": "Jackx Lee", "issue_created": "2026-12-15", "issue_title": "Needs reason", "reason_code": "missing_skill"},
+                store_dir=store_dir,
+            )
+            page_html = _render_avatar_reason_submit_html(
+                {"ips_case_number": "102", "engineer": "Jackx Lee", "issue_created": "2026-12-15", "issue_title": "Needs reason", "reason_code": "missing_skill"},
+                saved_result=saved,
+                store_dir=store_dir,
+            )
+            self.assertIn("Saved!", page_html)
+            self.assertIn("2026-12.json", page_html)
+            self.assertIn("No matching skill.md for this domain/issue", page_html)
 
 
 if __name__ == "__main__":

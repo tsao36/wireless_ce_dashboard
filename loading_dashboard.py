@@ -1011,6 +1011,88 @@ def _save_avatar_non_use_reason(payload: dict, store_dir: Path | None = None) ->
     return {"month": month, "file": month_path.name, "entry": entry}
 
 
+def _render_avatar_reason_submit_html(
+    params: dict[str, str],
+    *,
+    saved_result: dict | None = None,
+    error_message: str = "",
+    store_dir: Path | None = None,
+) -> str:
+    case_number = _normalize_avatar_case_number(params.get("ips_case_number"))
+    existing = _read_avatar_non_use_reasons(store_dir).get(case_number) if case_number else None
+    engineer = str(params.get("engineer") or (existing or {}).get("engineer") or "").strip()
+    issue_created = str(params.get("issue_created") or (existing or {}).get("issue_created") or "").strip()
+    issue_title = str(params.get("issue_title") or (existing or {}).get("issue_title") or "").strip()
+    selected_code = str(
+        params.get("reason_code")
+        or (saved_result.get("entry") or {}).get("reason_code", "") if saved_result else (existing or {}).get("reason_code", "")
+    ).strip()
+    note = str(
+        params.get("note")
+        if "note" in params
+        else ((saved_result.get("entry") or {}).get("note", "") if saved_result else (existing or {}).get("note", ""))
+    ).strip()
+
+    options_html = ['<option value="">Select why AVATAR was not used...</option>']
+    for code, label in AVATAR_NON_USE_REASONS:
+        selected_attr = " selected" if code == selected_code else ""
+        options_html.append(f'<option value="{html.escape(code)}"{selected_attr}>{html.escape(label)}</option>')
+
+    banner_html = ""
+    if error_message:
+        banner_html = f'<div class="banner error">{html.escape(error_message)}</div>'
+    elif saved_result and saved_result.get("entry"):
+        entry = saved_result["entry"]
+        note_text = f" — {html.escape(entry['note'])}" if entry.get("note") else ""
+        banner_html = (
+            f'<div class="banner ok"><strong>Saved!</strong> IPS {html.escape(entry["ips_case_number"])} '
+            f'marked as <em>{html.escape(entry["reason_label"])}</em>{note_text} '
+            f'(stored in {html.escape(saved_result["file"])}).</div>'
+        )
+
+    meta_parts = [f"IPS {case_number}" if case_number else "IPS case"]
+    if engineer:
+        meta_parts.append(engineer)
+    if issue_created:
+        meta_parts.append(f"Created {issue_created}")
+    meta_line = " · ".join(meta_parts)
+
+    return (
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+        "<title>AVATAR Non-Use Reason</title>"
+        "<style>"
+        "body{margin:0;padding:24px 16px;background:#1d2b3a;color:#151c27;font:14px/1.5 'Segoe UI',Tahoma,sans-serif}"
+        ".card{max-width:620px;margin:0 auto;background:#faf9f3;border-radius:8px;overflow:hidden;box-shadow:0 16px 40px rgba(0,0,0,.3)}"
+        ".head{padding:18px 22px;background:#152536;color:#faf9f3}.head h1{margin:0;font-size:20px}.head p{margin:4px 0 0;color:#cfd9e8;font-size:13px}"
+        ".body{padding:20px 22px}"
+        ".issue{padding:12px 14px;margin-bottom:16px;background:#f0f3f5;border-left:3px solid #bc704a;border-radius:4px}"
+        ".issue strong{display:block;font-size:14px}.issue span{display:block;margin-top:4px;color:#4f5d70;font-size:13px}"
+        ".banner{padding:12px 14px;margin-bottom:16px;border-radius:5px;font-size:13px}"
+        ".banner.ok{background:#d6eee8;color:#145245;border:1px solid #96d1c3}"
+        ".banner.error{background:#f3ddd7;color:#8a3f31;border:1px solid #e0b3a8}"
+        "form{display:grid;gap:14px}label{display:grid;gap:6px;font-size:12px;font-weight:700;color:#4f5d70}"
+        "select,textarea{width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #7686a3;border-radius:5px;font:14px 'Segoe UI',Tahoma,sans-serif;color:#151c27;background:#fff}"
+        "textarea{min-height:80px;resize:vertical}"
+        ".actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:4px}"
+        "button{padding:9px 18px;border:0;border-radius:5px;background:#152536;color:#fff;font:700 14px 'Segoe UI',Tahoma,sans-serif;cursor:pointer}"
+        "button:hover{background:#bc704a}a{color:#0873b9;font-weight:700;text-decoration:none}a:hover{text-decoration:underline}"
+        "</style></head><body><main class=\"card\">"
+        "<div class=\"head\"><h1>AVATAR Non-Use Reason</h1><p>Your response updates the AVATAR Usage dashboard directly.</p></div>"
+        f"<div class=\"body\">{banner_html}"
+        f"<div class=\"issue\"><strong>{html.escape(meta_line)}</strong><span>{html.escape(issue_title or 'No issue title recorded')}</span></div>"
+        "<form method=\"POST\" action=\"/api/avatar-non-use-reason-submit\">"
+        f"<input type=\"hidden\" name=\"ips_case_number\" value=\"{html.escape(case_number)}\">"
+        f"<input type=\"hidden\" name=\"engineer\" value=\"{html.escape(engineer)}\">"
+        f"<input type=\"hidden\" name=\"issue_created\" value=\"{html.escape(issue_created)}\">"
+        f"<input type=\"hidden\" name=\"issue_title\" value=\"{html.escape(issue_title)}\">"
+        f"<label>Why was AVATAR not used?<select name=\"reason_code\" required>{''.join(options_html)}</select></label>"
+        f"<label>Optional note (e.g., missing skill.md domain or failure detail)<textarea name=\"note\" maxlength=\"300\" placeholder=\"Add context to help improve AVATAR or skill.md...\">{html.escape(note)}</textarea></label>"
+        "<div class=\"actions\"><a href=\"/index.html\">Open AVATAR Usage Dashboard</a><button type=\"submit\">Save reason</button></div>"
+        "</form></div></main></body></html>"
+    )
+
+
 def _build_avatar_usage_payload(
     issue_rows: list[dict],
     use_rows: list[dict],
@@ -3320,6 +3402,9 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/avatar-usage":
             self._send_avatar_usage()
             return
+        if parsed.path == "/api/avatar-non-use-reason-submit":
+            self._handle_avatar_non_use_reason_submit(from_post=False)
+            return
         requested_path = Path(self.translate_path(self.path)).resolve()
         if requested_path == REVIEW_DATA_PATH.resolve() or REVIEW_DATA_PATH.resolve() in requested_path.parents:
             self.send_error(HTTPStatus.NOT_FOUND)
@@ -3419,6 +3504,9 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/restart":
             self._restart_server()
+            return
+        if parsed.path == "/api/avatar-non-use-reason-submit":
+            self._handle_avatar_non_use_reason_submit(from_post=True)
             return
         if parsed.path == "/api/avatar-non-use-reason":
             self._save_avatar_non_use_reason()
@@ -3717,6 +3805,53 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
         except Exception as exc:
             self._send_json(
                 {"message": f"Unable to save reason ({type(exc).__name__})."},
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+            )
+
+    def _send_html(self, body_html: str, status: HTTPStatus = HTTPStatus.OK) -> None:
+        body = body_html.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _handle_avatar_non_use_reason_submit(self, *, from_post: bool) -> None:
+        params: dict[str, str] = {}
+        if from_post:
+            length = int(self.headers.get("Content-Length") or 0)
+            if not 0 < length <= 8192:
+                self._send_html(_render_avatar_reason_submit_html({}, error_message="Invalid submission size."), HTTPStatus.BAD_REQUEST)
+                return
+            raw = self.rfile.read(length).decode("utf-8", errors="replace")
+            content_type = self.headers.get_content_type()
+            if content_type == "application/json":
+                try:
+                    parsed_json = json.loads(raw)
+                    if isinstance(parsed_json, dict):
+                        params = {str(k): str(v or "") for k, v in parsed_json.items()}
+                except ValueError:
+                    self._send_html(_render_avatar_reason_submit_html({}, error_message="Invalid JSON submission."), HTTPStatus.BAD_REQUEST)
+                    return
+            else:
+                params = {key: values[0] for key, values in parse_qs(raw, keep_blank_values=True).items() if values}
+        else:
+            parsed = urlparse(self.path)
+            params = {key: values[0] for key, values in parse_qs(parsed.query, keep_blank_values=True).items() if values}
+
+        reason_code = str(params.get("reason_code") or "").strip()
+        if not reason_code:
+            self._send_html(_render_avatar_reason_submit_html(params))
+            return
+        try:
+            saved = _save_avatar_non_use_reason(params)
+            self._send_html(_render_avatar_reason_submit_html(params, saved_result=saved))
+        except ValueError as exc:
+            self._send_html(_render_avatar_reason_submit_html(params, error_message=str(exc)), HTTPStatus.BAD_REQUEST)
+        except Exception as exc:
+            self._send_html(
+                _render_avatar_reason_submit_html(params, error_message=f"Unable to save reason ({type(exc).__name__})."),
                 HTTPStatus.INTERNAL_SERVER_ERROR,
             )
 
