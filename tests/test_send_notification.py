@@ -68,7 +68,7 @@ class NotificationTemplateTests(unittest.TestCase):
         html = render_notification_html(payload)
 
         self.assertNotIn("javascript:", html)
-        self.assertNotIn("Open SF Case", html)
+        self.assertNotIn("Open IPS Case", html)
 
     def test_zero_items_render_empty_state_and_send_nothing(self):
         payload = {
@@ -108,8 +108,14 @@ class NotificationTemplateTests(unittest.TestCase):
         item = issue()
         item["links"]["feedback"] = "https://example.com/loading-feedback.html#token"
         message = build_notification_message({"issues": [item]}, ["engineer@example.com"], sender="monitor@example.com")
-        self.assertIn("https://example.com/loading-feedback.html#token", message.get_body(("plain",)).get_content())
-        self.assertIn('href="https://example.com/loading-feedback.html#token"', message.get_body(("html",)).get_content())
+        plain = message.get_body(("plain",)).get_content()
+        html = message.get_body(("html",)).get_content()
+        self.assertIn("https://example.com/loading-feedback.html#token", plain)
+        self.assertIn('href="https://example.com/loading-feedback.html#token"', html)
+        self.assertLess(html.index('href="https://example.com/loading-feedback.html#token"'), html.index("Title / 標題"))
+        self.assertLess(plain.index("https://example.com/loading-feedback.html#token"), plain.index("Title / 標題"))
+        self.assertIn("may not be counted as active loading", html)
+        self.assertIn("may not be counted as active loading", plain)
 
 
 if __name__ == "__main__":

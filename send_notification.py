@@ -57,10 +57,18 @@ EMAIL_TEMPLATE = r"""<!DOCTYPE html>
           <tr>
             <td style="padding:24px;">
               {% if issues %}
+              {% set feedback_issues = issues | selectattr('links.feedback') | list %}
+              {% if feedback_issues %}
+              <div style="margin:0 0 24px;padding:14px 18px;background-color:#fff5f5;border:1px solid #ffc9c9;border-left:5px solid #c92a2a;color:#7a1c1c;font-size:14px;line-height:1.5;">
+                <strong>Action Required — Response Mandatory:</strong> You must submit a reason for each flagged issue below, or the issue may not be counted as active loading.<br>
+                <strong>必要動作（必填）：</strong>請務必針對下列標記問題回覆原因，否則該問題可能不計入有效 loading。
+              </div>
+              {% else %}
               <div style="margin:0 0 24px;padding:12px 16px;background-color:#fff9db;border-left:4px solid #f59f00;color:#664d03;font-size:13px;line-height:1.5;">
                 <strong>Please verify the items below before relying on the loading data.</strong><br>
                 請先確認下列項目，再使用 loading 資料。
               </div>
+              {% endif %}
               {% for issue in issues %}
               <table class="card" role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;margin:0 0 24px;border:1px solid #e1e4e8;border-collapse:separate;background-color:#fafbfc;">
                 <tr>
@@ -71,6 +79,26 @@ EMAIL_TEMPLATE = r"""<!DOCTYPE html>
                         <td align="right" style="font-size:11px;line-height:1.4;"><span style="display:inline-block;padding:2px 7px;border:1px solid #ffc9c9;background-color:#fff5f5;color:#c92a2a;font-weight:700;">{{ issue.status_tag }}</span></td>
                       </tr>
                     </table>
+
+                    {% if issue.links.feedback %}
+                    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;margin:14px 0 6px;border:2px solid #137333;border-collapse:separate;background-color:#edf7f1;">
+                      <tr>
+                        <td style="padding:16px 18px;">
+                          <div style="margin:0 0 12px;font-size:14px;line-height:1.5;color:#123822;">
+                            <strong style="color:#a8201a;">Reason Required:</strong> You must submit a reason for this issue, or it may not be counted as active loading.<br>
+                            <strong style="color:#a8201a;">必須填寫原因：</strong>請立即回覆此問題的原因，否則可能不計入有效 loading。
+                          </div>
+                          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;border-collapse:separate;">
+                            <tr>
+                              <td align="center" bgcolor="#137333" style="background-color:#137333;border-radius:6px;">
+                                <a href="{{ issue.links.feedback }}" style="display:block;padding:16px 28px;background-color:#137333;color:#ffffff;font-size:17px;font-weight:700;line-height:1.3;text-align:center;text-decoration:none;letter-spacing:0.2px;">&#9998;&nbsp; Respond &amp; Submit Reason / 立即回覆原因 &rarr;</a>
+                              </td>
+                            </tr>
+                          </table>
+                        </td>
+                      </tr>
+                    </table>
+                    {% endif %}
 
                     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;margin:12px 0 0;border-collapse:collapse;font-size:13px;line-height:1.45;border-bottom:1px solid #eaecef;">
                       <tr>
@@ -104,13 +132,14 @@ EMAIL_TEMPLATE = r"""<!DOCTYPE html>
                       <div style="font-size:12px;line-height:1.5;color:#444d56;">{{ issue.ai_review.en }}<br><span style="font-size:11px;color:#6a737d;">* AI 研判僅供參考，請人工確認。</span></div>
                     </div>
 
+                    {% if issue.links.source_issue or issue.links.dashboard %}
                     <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-top:20px;border-collapse:separate;">
                       <tr>
-                        {% if issue.links.feedback %}<td style="padding:0 10px 0 0;"><a href="{{ issue.links.feedback }}" style="display:inline-block;padding:10px 16px;background-color:#176a55;color:#ffffff;font-size:13px;font-weight:700;text-decoration:none;">Respond / 回覆</a></td>{% endif %}
-                        {% if issue.links.source_issue %}<td style="padding:0 10px 0 0;"><a href="{{ issue.links.source_issue }}" target="_blank" style="display:inline-block;padding:10px 16px;background-color:#0366d6;color:#ffffff;font-size:13px;font-weight:700;text-decoration:none;">Open SF Case (來源問題)</a></td>{% endif %}
+                        {% if issue.links.source_issue %}<td style="padding:0 10px 0 0;"><a href="{{ issue.links.source_issue }}" target="_blank" style="display:inline-block;padding:10px 16px;background-color:#0366d6;color:#ffffff;font-size:13px;font-weight:700;text-decoration:none;">Open IPS Case</a></td>{% endif %}
                         {% if issue.links.dashboard %}<td style="padding:0;"><a href="{{ issue.links.dashboard }}" target="_blank" style="display:inline-block;padding:9px 16px;border:1px solid #d1d5da;background-color:#ffffff;color:#24292e;font-size:13px;font-weight:700;text-decoration:none;">Bug Dashboard</a></td>{% endif %}
                       </tr>
                     </table>
+                    {% endif %}
                   </td>
                 </tr>
               </table>
@@ -220,12 +249,27 @@ def render_notification_text(payload: Mapping[str, Any]) -> str:
     if not data["issues"]:
         lines.append("No loading items require review. / 目前沒有需要確認的 loading 項目。")
         return "\n".join(lines)
-    lines.append("Please verify the items below before relying on the loading data. / 請先確認下列項目，再使用 loading 資料。")
+    if any(issue["links"]["feedback"] for issue in data["issues"]):
+        lines.append(
+            "Action Required — Response Mandatory: You must submit a reason for each flagged issue below, "
+            "or the issue may not be counted as active loading. / "
+            "必要動作（必填）：請務必針對下列標記問題回覆原因，否則該問題可能不計入有效 loading。"
+        )
+    else:
+        lines.append("Please verify the items below before relying on the loading data. / 請先確認下列項目，再使用 loading 資料。")
     for issue in data["issues"]:
         identifiers = "; ".join(value for value in (issue["id"], issue["jira_id"]) if value)
         lines.extend([
             "",
             f"Issue {issue['id']}{' / ' + issue['jira_id'] if issue['jira_id'] else ''} [{issue['status_tag']}]",
+        ])
+        if issue["links"]["feedback"]:
+            lines.extend([
+                "REASON REQUIRED: You must submit a reason for this issue, or it may not be counted as active loading. / "
+                "必須填寫原因：請立即回覆此問題的原因，否則可能不計入有效 loading。",
+                f"Respond & Submit Reason / 立即回覆原因: {issue['links']['feedback']}",
+            ])
+        lines.extend([
             f"Identifiers / 識別碼: {identifiers}",
             f"Title / 標題: {issue['title']}",
             f"Category / 分類: {issue['category']} | Weight / 權重: {issue['weight']}",
@@ -244,8 +288,6 @@ def render_notification_text(payload: Mapping[str, Any]) -> str:
         ])
         if issue["links"]["source_issue"]:
             lines.append(f"Open source issue / 開啟來源問題: {issue['links']['source_issue']}")
-        if issue["links"]["feedback"]:
-          lines.append(f"Respond / 回覆: {issue['links']['feedback']}")
         if issue["links"]["dashboard"]:
             lines.append(f"Open bug dashboard / 開啟問題儀表板: {issue['links']['dashboard']}")
     return "\n".join(unescape(line) for line in lines)
