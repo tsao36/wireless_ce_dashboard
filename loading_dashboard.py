@@ -105,6 +105,60 @@ AVATAR_NON_USE_REASON_MAP = dict(AVATAR_NON_USE_REASONS)
 AVATAR_INELIGIBLE_REASON_CODES = frozenset({"insufficient_debug_data", "non_technical_or_admin"})
 AVATAR_WAITING_LOGS_REASON_CODE = "insufficient_debug_data"
 AVATAR_LEGACY_REASON_ALIASES = {"no_logs_or_unsupported": "insufficient_debug_data"}
+AVATAR_RESULT_FEEDBACK_DIR = Path(
+    os.environ.get("AVATAR_RESULT_FEEDBACK_DIR", str(ROOT / "cache" / "avatar_result_feedback"))
+)
+if not AVATAR_RESULT_FEEDBACK_DIR.is_absolute():
+    AVATAR_RESULT_FEEDBACK_DIR = ROOT / AVATAR_RESULT_FEEDBACK_DIR
+AVATAR_RESULT_FEEDBACK_LOCK = threading.Lock()
+AVATAR_RESULT_USEFUL_CODE = "useful"
+AVATAR_RESULT_PARTIAL_CODE = "partial"
+AVATAR_RESULT_NOT_USEFUL_CODE = "not_useful"
+AVATAR_RESULT_FEEDBACK_OPTIONS = (
+    (AVATAR_RESULT_USEFUL_CODE, "Useful — identified root cause or saved significant triage time"),
+    (AVATAR_RESULT_PARTIAL_CODE, "Partially useful — right direction, but needed manual deep-dive"),
+    (AVATAR_RESULT_NOT_USEFUL_CODE, "Not useful — wrong conclusion, missed key evidence, or unhelpful"),
+)
+AVATAR_RESULT_FEEDBACK_MAP = dict(AVATAR_RESULT_FEEDBACK_OPTIONS)
+AVATAR_RESULT_FEEDBACK_LEGACY_ALIASES = {
+    "result_useful": AVATAR_RESULT_USEFUL_CODE,
+    "result_not_ideal": AVATAR_RESULT_NOT_USEFUL_CODE,
+}
+AVATAR_RESULT_NEEDS_IMPROVEMENT_CODES = frozenset({
+    AVATAR_RESULT_PARTIAL_CODE,
+    AVATAR_RESULT_NOT_USEFUL_CODE,
+})
+AVATAR_RESULT_FAILURE_REASONS = (
+    ("missing_skill", "Missing skill.md coverage (need a new skill)"),
+    ("inaccurate_skill", "Inaccurate or incomplete skill.md logic"),
+    ("missed_log_evidence", "Missed key evidence in logs"),
+    ("log_parse_failure", "Log or attachment parse failure"),
+    ("wrong_root_cause", "Wrong root cause / hallucination"),
+    ("too_generic", "Too generic (no actionable next step)"),
+    ("other", "Other (see note)"),
+)
+AVATAR_RESULT_FAILURE_REASON_MAP = dict(AVATAR_RESULT_FAILURE_REASONS)
+AVATAR_SKILL_OPTIONS = (
+    "Connection Flow",
+    "Regulatory Country Code Determination",
+    "BIOS DSM Configuration",
+    "Disconnection",
+    "Resume_connection_setup_time_analysis",
+    "Assert Code Analysis",
+    "WFD P2P Flow",
+    "SoftAP Supported Channels",
+    "TAS Settings Check",
+    "SoftAP_flow",
+    "Roaming Analysis",
+    "P2P PIE Supported-Channel Query",
+    "PPAG Settings Check",
+    "OEM Tool DRTU Check",
+    "OEM Tool CITU Check",
+    "WiFi Sensing Proximity Proxy Init and Status",
+    "GLAI",
+    "No matching skill (new skill needed)",
+    "Other",
+)
 # Only local copies can be served by the static handler; resolving a UNC path is a slow network call.
 BLOCKED_STATIC_PATHS = {
     path.resolve()
@@ -212,6 +266,7 @@ CATEGORY_REVIEW_PATH = Path(
 CATEGORY_REVIEW_COLUMNS = (
     "issue_key",
     "jira_id",
+    "hsd_id",
     "is_valid_wireless_issue",
     "ips_title",
     "ips_description",
@@ -834,9 +889,8 @@ def _yearly_weighted_loading(
                 shared_resources["error"] = exc
                 raise
         model_bundle, (category_weights, technology_weights, default_weight) = shared_resources["config"]
-        to_classify = [row for row in annual_rows if row["source_type"] != "hsd"]
         classified = category_model.classify_and_weight_rows(
-            to_classify,
+            annual_rows,
             model_bundle=model_bundle,
             category_weights=category_weights,
             category_technology_weights=technology_weights,
@@ -850,6 +904,7 @@ def _yearly_weighted_loading(
                 "source_type": row["source_type"],
                 "ips_case_number": row.get("ips_case_number", ""),
                 "jira_id": row.get("jira_id", ""),
+                "hsd_id": row.get("hsd_id", ""),
                 "ips_title": row.get("title", ""),
                 "category": row.get("predicted_human_category", ""),
                 "category_method": row.get("category_method", ""),
@@ -857,11 +912,6 @@ def _yearly_weighted_loading(
                 "category_confidence": row.get("category_confidence"),
             } for row in classified]
         weighted_by_group: dict[str, float] = {}
-        for row in annual_rows:
-            weight = 1.0 if row["source_type"] == "hsd" else 0.0
-            weighted_by_group[row["group_name"].casefold()] = (
-                weighted_by_group.get(row["group_name"].casefold(), 0.0) + weight
-            )
         for row in classified:
             key = row["group_name"].casefold()
             weighted_by_group[key] = weighted_by_group.get(key, 0.0) + float(row.get("issue_weight") or 0.0)
@@ -958,6 +1008,33 @@ def _read_avatar_non_use_reasons(store_dir: Path | None = None) -> dict[str, dic
     return records
 
 
+def _remove_avatar_case_from_other_months(
+    target_dir: Path,
+    keep_month_path: Path,
+    case_number: str,
+    collection_key: str,
+    timestamp: str,
+) -> None:
+    if not target_dir.is_dir():
+        return
+    for other_path in sorted(target_dir.glob("????-??.json")):
+        if other_path == keep_month_path:
+            continue
+        data = _read_json(other_path)
+        if not isinstance(data, dict):
+            continue
+        items = data.get(collection_key)
+        if not isinstance(items, dict) or case_number not in items:
+            continue
+        items.pop(case_number, None)
+        data["updated_at"] = timestamp
+        data[collection_key] = items
+        temp_path = other_path.with_suffix(".json.tmp")
+        with temp_path.open("w", encoding="utf-8") as handle:
+            json.dump(data, handle, ensure_ascii=False, indent=2)
+        os.replace(temp_path, other_path)
+
+
 def _save_avatar_non_use_reason(payload: dict, store_dir: Path | None = None) -> dict:
     case_number = _normalize_avatar_case_number(payload.get("ips_case_number"))
     if not case_number:
@@ -1007,6 +1084,125 @@ def _save_avatar_non_use_reason(payload: dict, store_dir: Path | None = None) ->
         with temp_path.open("w", encoding="utf-8") as handle:
             json.dump(document, handle, ensure_ascii=False, indent=2)
         os.replace(temp_path, month_path)
+        _remove_avatar_case_from_other_months(target_dir, month_path, case_number, "reasons", timestamp)
+
+    return {"month": month, "file": month_path.name, "entry": entry}
+
+
+def _read_avatar_result_feedback(store_dir: Path | None = None) -> dict[str, dict]:
+    target_dir = store_dir or AVATAR_RESULT_FEEDBACK_DIR
+    if not target_dir.is_dir():
+        return {}
+    records: dict[str, dict] = {}
+    with AVATAR_RESULT_FEEDBACK_LOCK:
+        for path in sorted(target_dir.glob("????-??.json")):
+            data = _read_json(path)
+            if not isinstance(data, dict):
+                continue
+            items = data.get("feedback")
+            if not isinstance(items, dict):
+                continue
+            for raw_case, entry in items.items():
+                if not isinstance(entry, dict):
+                    continue
+                case_number = _normalize_avatar_case_number(entry.get("ips_case_number") or raw_case)
+                raw_code = str(entry.get("feedback_code") or "").strip()
+                code = AVATAR_RESULT_FEEDBACK_LEGACY_ALIASES.get(raw_code, raw_code)
+                if not case_number or code not in AVATAR_RESULT_FEEDBACK_MAP:
+                    continue
+                raw_reason = str(entry.get("failure_reason_code") or "").strip()
+                failure_reason_code = (
+                    raw_reason
+                    if code in AVATAR_RESULT_NEEDS_IMPROVEMENT_CODES and raw_reason in AVATAR_RESULT_FAILURE_REASON_MAP
+                    else ""
+                )
+                records[case_number] = {
+                    "ips_case_number": case_number,
+                    "engineer": str(entry.get("engineer") or "").strip(),
+                    "issue_created": str(entry.get("issue_created") or "").strip(),
+                    "issue_title": str(entry.get("issue_title") or "").strip(),
+                    "issue_url": str(entry.get("issue_url") or "").strip(),
+                    "feedback_code": code,
+                    "feedback_label": AVATAR_RESULT_FEEDBACK_MAP[code],
+                    "failure_reason_code": failure_reason_code,
+                    "failure_reason_label": AVATAR_RESULT_FAILURE_REASON_MAP.get(failure_reason_code, ""),
+                    "skill_area": str(entry.get("skill_area") or "").strip(),
+                    "technology": str(entry.get("technology") or "").strip(),
+                    "use_kind": str(entry.get("use_kind") or "").strip(),
+                    "note": str(entry.get("note") or "").strip(),
+                    "month": str(entry.get("month") or path.stem),
+                    "updated_at": str(entry.get("updated_at") or "").strip(),
+                }
+    return records
+
+
+def _save_avatar_result_feedback(payload: dict, store_dir: Path | None = None) -> dict:
+    case_number = _normalize_avatar_case_number(payload.get("ips_case_number"))
+    if not case_number:
+        raise ValueError("A valid IPS case number is required.")
+    raw_code = str(payload.get("feedback_code") or "").strip()
+    feedback_code = AVATAR_RESULT_FEEDBACK_LEGACY_ALIASES.get(raw_code, raw_code)
+    if feedback_code and feedback_code not in AVATAR_RESULT_FEEDBACK_MAP:
+        raise ValueError("Select a valid feedback option.")
+    failure_reason_code = str(payload.get("failure_reason_code") or "").strip()
+    if feedback_code in AVATAR_RESULT_NEEDS_IMPROVEMENT_CODES:
+        if not failure_reason_code or failure_reason_code not in AVATAR_RESULT_FAILURE_REASON_MAP:
+            raise ValueError("Select what went wrong so we can improve AVATAR.")
+    else:
+        failure_reason_code = ""
+    skill_area = str(payload.get("skill_area") or "").strip()[:120]
+    technology = str(payload.get("technology") or "").strip()[:120]
+    use_kind = str(payload.get("use_kind") or "").strip()[:120]
+    note = str(payload.get("note") or "").strip()[:500]
+    engineer = str(payload.get("engineer") or "").strip()[:120]
+    issue_created = str(payload.get("issue_created") or "").strip()[:32]
+    issue_title = str(payload.get("issue_title") or "").strip()[:300]
+    issue_url = str(payload.get("issue_url") or "").strip()[:500]
+    month = _avatar_non_use_month(issue_created)
+    target_dir = store_dir or AVATAR_RESULT_FEEDBACK_DIR
+    month_path = target_dir / f"{month}.json"
+    timestamp = datetime.now().isoformat(timespec="seconds")
+
+    with AVATAR_RESULT_FEEDBACK_LOCK:
+        target_dir.mkdir(parents=True, exist_ok=True)
+        existing = _read_json(month_path)
+        if not isinstance(existing, dict):
+            existing = {}
+        items = existing.get("feedback")
+        if not isinstance(items, dict):
+            items = {}
+        if feedback_code:
+            entry = {
+                "ips_case_number": case_number,
+                "engineer": engineer,
+                "issue_created": issue_created,
+                "issue_title": issue_title,
+                "issue_url": issue_url,
+                "feedback_code": feedback_code,
+                "feedback_label": AVATAR_RESULT_FEEDBACK_MAP[feedback_code],
+                "failure_reason_code": failure_reason_code,
+                "failure_reason_label": AVATAR_RESULT_FAILURE_REASON_MAP.get(failure_reason_code, ""),
+                "skill_area": skill_area,
+                "technology": technology,
+                "use_kind": use_kind,
+                "note": note,
+                "month": month,
+                "updated_at": timestamp,
+            }
+            items[case_number] = entry
+        else:
+            items.pop(case_number, None)
+            entry = None
+        document = {
+            "month": month,
+            "updated_at": timestamp,
+            "feedback": items,
+        }
+        temp_path = month_path.with_suffix(".json.tmp")
+        with temp_path.open("w", encoding="utf-8") as handle:
+            json.dump(document, handle, ensure_ascii=False, indent=2)
+        os.replace(temp_path, month_path)
+        _remove_avatar_case_from_other_months(target_dir, month_path, case_number, "feedback", timestamp)
 
     return {"month": month, "file": month_path.name, "entry": entry}
 
@@ -1025,7 +1221,7 @@ def _render_avatar_reason_submit_html(
     issue_title = str(params.get("issue_title") or (existing or {}).get("issue_title") or "").strip()
     selected_code = str(
         params.get("reason_code")
-        or (saved_result.get("entry") or {}).get("reason_code", "") if saved_result else (existing or {}).get("reason_code", "")
+        or ((saved_result.get("entry") or {}).get("reason_code", "") if saved_result else (existing or {}).get("reason_code", ""))
     ).strip()
     note = str(
         params.get("note")
@@ -1093,15 +1289,147 @@ def _render_avatar_reason_submit_html(
     )
 
 
+def _render_avatar_result_feedback_submit_html(
+    params: dict[str, str],
+    *,
+    saved_result: dict | None = None,
+    error_message: str = "",
+    store_dir: Path | None = None,
+) -> str:
+    case_number = _normalize_avatar_case_number(params.get("ips_case_number"))
+    existing = _read_avatar_result_feedback(store_dir).get(case_number) if case_number else None
+    engineer = str(params.get("engineer") or (existing or {}).get("engineer") or "").strip()
+    issue_created = str(params.get("issue_created") or (existing or {}).get("issue_created") or "").strip()
+    issue_title = str(params.get("issue_title") or (existing or {}).get("issue_title") or "").strip()
+    issue_url = str(params.get("issue_url") or (existing or {}).get("issue_url") or "").strip()
+    technology = str(params.get("technology") or (existing or {}).get("technology") or "").strip()
+    use_kind = str(params.get("use_kind") or (existing or {}).get("use_kind") or "").strip()
+    raw_selected = str(
+        params.get("feedback_code")
+        or ((saved_result.get("entry") or {}).get("feedback_code", "") if saved_result else (existing or {}).get("feedback_code", ""))
+    ).strip()
+    selected_code = AVATAR_RESULT_FEEDBACK_LEGACY_ALIASES.get(raw_selected, raw_selected)
+    selected_reason = str(
+        params.get("failure_reason_code")
+        if "failure_reason_code" in params
+        else ((saved_result.get("entry") or {}).get("failure_reason_code", "") if saved_result else (existing or {}).get("failure_reason_code", ""))
+    ).strip()
+    selected_skill = str(
+        params.get("skill_area")
+        if "skill_area" in params
+        else ((saved_result.get("entry") or {}).get("skill_area", "") if saved_result else (existing or {}).get("skill_area", ""))
+    ).strip()
+    note = str(
+        params.get("note")
+        if "note" in params
+        else ((saved_result.get("entry") or {}).get("note", "") if saved_result else (existing or {}).get("note", ""))
+    ).strip()
+
+    outcome_options = ['<option value="">Select how useful AVATAR was...</option>']
+    for code, label in AVATAR_RESULT_FEEDBACK_OPTIONS:
+        selected_attr = " selected" if code == selected_code else ""
+        outcome_options.append(f'<option value="{html.escape(code)}"{selected_attr}>{html.escape(label)}</option>')
+
+    reason_options = ['<option value="">Select what went wrong...</option>']
+    for code, label in AVATAR_RESULT_FAILURE_REASONS:
+        selected_attr = " selected" if code == selected_reason else ""
+        reason_options.append(f'<option value="{html.escape(code)}"{selected_attr}>{html.escape(label)}</option>')
+
+    skill_choices = list(AVATAR_SKILL_OPTIONS)
+    if selected_skill and selected_skill not in skill_choices:
+        skill_choices.insert(0, selected_skill)
+    skill_options = ['<option value="">Select related skill (optional)...</option>']
+    for skill in skill_choices:
+        selected_attr = " selected" if skill == selected_skill else ""
+        skill_options.append(f'<option value="{html.escape(skill)}"{selected_attr}>{html.escape(skill)}</option>')
+
+    banner_html = ""
+    if error_message:
+        banner_html = f'<div class="banner error">{html.escape(error_message)}</div>'
+    elif saved_result and saved_result.get("entry"):
+        entry = saved_result["entry"]
+        parts = [f"<em>{html.escape(entry['feedback_label'])}</em>"]
+        if entry.get("failure_reason_label"):
+            parts.append(html.escape(entry["failure_reason_label"]))
+        if entry.get("skill_area"):
+            parts.append(f"Skill: {html.escape(entry['skill_area'])}")
+        if entry.get("note"):
+            parts.append(html.escape(entry["note"]))
+        banner_html = (
+            f'<div class="banner ok"><strong>Saved!</strong> IPS {html.escape(entry["ips_case_number"])} '
+            f'rated as {" · ".join(parts)} (stored in {html.escape(saved_result["file"])}).</div>'
+        )
+
+    meta_parts = [f"IPS {case_number}" if case_number else "IPS case"]
+    if engineer:
+        meta_parts.append(engineer)
+    if issue_created:
+        meta_parts.append(f"Created {issue_created}")
+    if technology or use_kind:
+        meta_parts.append(" / ".join(part for part in (technology, use_kind) if part))
+    meta_line = " · ".join(meta_parts)
+    needs_improvement = selected_code in AVATAR_RESULT_NEEDS_IMPROVEMENT_CODES
+    reason_hidden = "" if needs_improvement else " hidden"
+    reason_required = " required" if needs_improvement else ""
+
+    return (
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+        "<title>AVATAR Analysis Usefulness</title>"
+        "<style>"
+        "body{margin:0;padding:24px 16px;background:#1d2b3a;color:#151c27;font:14px/1.5 'Segoe UI',Tahoma,sans-serif}"
+        ".card{max-width:620px;margin:0 auto;background:#faf9f3;border-radius:8px;overflow:hidden;box-shadow:0 16px 40px rgba(0,0,0,.3)}"
+        ".head{padding:18px 22px;background:#152536;color:#faf9f3}.head h1{margin:0;font-size:20px}.head p{margin:4px 0 0;color:#cfd9e8;font-size:13px}"
+        ".body{padding:20px 22px}"
+        ".issue{padding:12px 14px;margin-bottom:16px;background:#f0f3f5;border-left:3px solid #138a72;border-radius:4px}"
+        ".issue strong{display:block;font-size:14px}.issue span{display:block;margin-top:4px;color:#4f5d70;font-size:13px}"
+        ".banner{padding:12px 14px;margin-bottom:16px;border-radius:5px;font-size:13px}"
+        ".banner.ok{background:#d6eee8;color:#145245;border:1px solid #96d1c3}"
+        ".banner.error{background:#f3ddd7;color:#8a3f31;border:1px solid #e0b3a8}"
+        "form{display:grid;gap:14px}label{display:grid;gap:6px;font-size:12px;font-weight:700;color:#4f5d70}"
+        "label[hidden]{display:none}"
+        "select,textarea{width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #7686a3;border-radius:5px;font:14px 'Segoe UI',Tahoma,sans-serif;color:#151c27;background:#fff}"
+        "textarea{min-height:80px;resize:vertical}"
+        ".actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:4px}"
+        "button{padding:9px 18px;border:0;border-radius:5px;background:#152536;color:#fff;font:700 14px 'Segoe UI',Tahoma,sans-serif;cursor:pointer}"
+        "button:hover{background:#bc704a}a{color:#0873b9;font-weight:700;text-decoration:none}a:hover{text-decoration:underline}"
+        "</style></head><body><main class=\"card\">"
+        "<div class=\"head\"><h1>AVATAR Analysis Usefulness</h1><p>Your feedback updates the AVATAR Usage dashboard and helps improve AVATAR skills.</p></div>"
+        f"<div class=\"body\">{banner_html}"
+        f"<div class=\"issue\"><strong>{html.escape(meta_line)}</strong><span>{html.escape(issue_title or 'No issue title recorded')}</span></div>"
+        "<form method=\"POST\" action=\"/api/avatar-result-feedback-submit\">"
+        f"<input type=\"hidden\" name=\"ips_case_number\" value=\"{html.escape(case_number)}\">"
+        f"<input type=\"hidden\" name=\"engineer\" value=\"{html.escape(engineer)}\">"
+        f"<input type=\"hidden\" name=\"issue_created\" value=\"{html.escape(issue_created)}\">"
+        f"<input type=\"hidden\" name=\"issue_title\" value=\"{html.escape(issue_title)}\">"
+        f"<input type=\"hidden\" name=\"issue_url\" value=\"{html.escape(issue_url)}\">"
+        f"<input type=\"hidden\" name=\"technology\" value=\"{html.escape(technology)}\">"
+        f"<input type=\"hidden\" name=\"use_kind\" value=\"{html.escape(use_kind)}\">"
+        f"<label>How useful was AVATAR's analysis?<select id=\"feedback_code\" name=\"feedback_code\" required>{''.join(outcome_options)}</select></label>"
+        f"<label id=\"reason_wrap\"{reason_hidden}>What went wrong?<select id=\"failure_reason_code\" name=\"failure_reason_code\"{reason_required}>{''.join(reason_options)}</select></label>"
+        f"<label>Related AVATAR skill (optional)<select name=\"skill_area\">{''.join(skill_options)}</select></label>"
+        f"<label>What was the actual root cause or what did AVATAR miss? (optional)<textarea name=\"note\" maxlength=\"500\" placeholder=\"Add context to help improve AVATAR or skill.md...\">{html.escape(note)}</textarea></label>"
+        "<div class=\"actions\"><a href=\"/index.html\">Open AVATAR Usage Dashboard</a><button type=\"submit\">Save rating</button></div>"
+        "</form></div></main>"
+        "<script>"
+        "(function(){var f=document.getElementById('feedback_code'),w=document.getElementById('reason_wrap'),r=document.getElementById('failure_reason_code');"
+        "function sync(){var n=f.value==='partial'||f.value==='not_useful';w.hidden=!n;r.required=n;if(!n)r.value='';}"
+        "f.addEventListener('change',sync);sync();})();"
+        "</script></body></html>"
+    )
+
+
 def _build_avatar_usage_payload(
     issue_rows: list[dict],
     use_rows: list[dict],
     feedback_rows: list[dict],
     as_of: date | None = None,
     non_use_reasons: dict[str, dict] | None = None,
+    result_feedback: dict[str, dict] | None = None,
 ) -> dict:
     as_of = as_of or date.today()
     non_use_reasons = non_use_reasons or {}
+    result_feedback = result_feedback or {}
     ranges = _avatar_period_ranges(as_of)
     issues: list[dict] = []
     for row in issue_rows:
@@ -1161,11 +1489,19 @@ def _build_avatar_usage_payload(
         cases_by_engineer: dict[str, set[str]] = {}
         for row in period_issues:
             cases_by_engineer.setdefault(row["engineer"], set()).add(row["case_number"])
-        used_cases = {
-            row["case_number"]
-            for row in uses
-            if row["case_number"] and start_day <= row["day"] < end_day
-        }
+        period_uses = [row for row in uses if start_day <= row["day"] < end_day]
+        used_cases: set[str] = set()
+        case_techs: dict[str, set[str]] = {}
+        case_modes: dict[str, set[str]] = {}
+        for row in period_uses:
+            case_number = row["case_number"]
+            if not case_number:
+                continue
+            used_cases.add(case_number)
+            if row["technology"] and row["technology"] != "Unspecified":
+                case_techs.setdefault(case_number, set()).add(row["technology"])
+            if row["use_kind"]:
+                case_modes.setdefault(case_number, set()).add(row["use_kind"])
         engineers = []
         for engineer, engineer_cases in cases_by_engineer.items():
             avatar_issues = len(engineer_cases & used_cases)
@@ -1177,13 +1513,18 @@ def _build_avatar_usage_payload(
                 case_number = row["case_number"]
                 current = issue_details.get(case_number, {})
                 saved_reason = non_use_reasons.get(case_number)
+                saved_feedback = result_feedback.get(case_number)
+                used = case_number in used_cases
                 issue_details[case_number] = {
                     "ips_case_number": case_number,
                     "created": row["issue_day"].isoformat(),
                     "title": row["title"] or current.get("title", ""),
                     "url": row["url"] or current.get("url", ""),
-                    "used_avatar": case_number in used_cases,
-                    "non_use_reason": saved_reason if saved_reason and case_number not in used_cases else None,
+                    "used_avatar": used,
+                    "avatar_technology": ", ".join(sorted(case_techs.get(case_number, set()))) if used else "",
+                    "avatar_use_kind": ", ".join(sorted(case_modes.get(case_number, set()))) if used else "",
+                    "non_use_reason": saved_reason if saved_reason and not used else None,
+                    "result_feedback": saved_feedback if saved_feedback and used else None,
                 }
             ineligible_cases = {
                 case_number
@@ -1195,6 +1536,24 @@ def _build_avatar_usage_payload(
                 for case_number in engineer_cases - used_cases
                 if (non_use_reasons.get(case_number) or {}).get("reason_code") == AVATAR_WAITING_LOGS_REASON_CODE
             }
+            useful_cases = {
+                case_number
+                for case_number in engineer_cases & used_cases
+                if (result_feedback.get(case_number) or {}).get("feedback_code") == AVATAR_RESULT_USEFUL_CODE
+            }
+            partial_cases = {
+                case_number
+                for case_number in engineer_cases & used_cases
+                if (result_feedback.get(case_number) or {}).get("feedback_code") == AVATAR_RESULT_PARTIAL_CODE
+            }
+            not_useful_cases = {
+                case_number
+                for case_number in engineer_cases & used_cases
+                if (result_feedback.get(case_number) or {}).get("feedback_code") == AVATAR_RESULT_NOT_USEFUL_CODE
+            }
+            needs_improvement_count = len(partial_cases) + len(not_useful_cases)
+            rated_result_issues = len(useful_cases) + needs_improvement_count
+            unrated_result_issues = max(0, avatar_issues - rated_result_issues)
             eligible_issues = total_issues - len(ineligible_cases)
             engineers.append({
                 "engineer": engineer,
@@ -1203,6 +1562,14 @@ def _build_avatar_usage_payload(
                 "manual_issues": total_issues - avatar_issues,
                 "ineligible_issues": len(ineligible_cases),
                 "waiting_on_logs_issues": len(waiting_logs_cases),
+                "result_feedback_count": needs_improvement_count,
+                "useful_result_issues": len(useful_cases),
+                "partial_result_issues": len(partial_cases),
+                "not_useful_result_issues": len(not_useful_cases),
+                "not_ideal_result_issues": needs_improvement_count,
+                "rated_result_issues": rated_result_issues,
+                "unrated_result_issues": unrated_result_issues,
+                "useful_result_rate": round(len(useful_cases) * 100 / rated_result_issues, 1) if rated_result_issues else 0.0,
                 "eligible_issues": eligible_issues,
                 "adoption_rate": round(avatar_issues * 100 / total_issues, 1) if total_issues else 0.0,
                 "eligible_adoption_rate": round(avatar_issues * 100 / eligible_issues, 1) if eligible_issues else 0.0,
@@ -1210,7 +1577,6 @@ def _build_avatar_usage_payload(
             })
         engineers.sort(key=lambda row: (-row["adoption_rate"], -row["avatar_issues"], row["engineer"].casefold()))
 
-        period_uses = [row for row in uses if start_day <= row["day"] < end_day]
         technology_totals: dict[str, int] = {}
         mode_totals: dict[str, int] = {}
         for row in period_uses:
@@ -1231,6 +1597,24 @@ def _build_avatar_usage_payload(
                     period_ineligible_cases.add(case_number)
                 if code == AVATAR_WAITING_LOGS_REASON_CODE:
                     period_waiting_logs_cases.add(case_number)
+        period_useful_cases = {
+            case_number
+            for case_number in all_issue_cases & used_cases
+            if (result_feedback.get(case_number) or {}).get("feedback_code") == AVATAR_RESULT_USEFUL_CODE
+        }
+        period_partial_cases = {
+            case_number
+            for case_number in all_issue_cases & used_cases
+            if (result_feedback.get(case_number) or {}).get("feedback_code") == AVATAR_RESULT_PARTIAL_CODE
+        }
+        period_not_useful_cases = {
+            case_number
+            for case_number in all_issue_cases & used_cases
+            if (result_feedback.get(case_number) or {}).get("feedback_code") == AVATAR_RESULT_NOT_USEFUL_CODE
+        }
+        period_needs_improvement_count = len(period_partial_cases) + len(period_not_useful_cases)
+        period_rated_result_issues = len(period_useful_cases) + period_needs_improvement_count
+        period_unrated_result_issues = max(0, avatar_issues - period_rated_result_issues)
         period_eligible_issues = len(all_issue_cases) - len(period_ineligible_cases)
         payload_periods[period] = {
             "start": start_day.isoformat(),
@@ -1240,6 +1624,14 @@ def _build_avatar_usage_payload(
             "manual_issues": len(all_issue_cases) - avatar_issues,
             "ineligible_issues": len(period_ineligible_cases),
             "waiting_on_logs_issues": len(period_waiting_logs_cases),
+            "result_feedback_count": period_needs_improvement_count,
+            "useful_result_issues": len(period_useful_cases),
+            "partial_result_issues": len(period_partial_cases),
+            "not_useful_result_issues": len(period_not_useful_cases),
+            "not_ideal_result_issues": period_needs_improvement_count,
+            "rated_result_issues": period_rated_result_issues,
+            "unrated_result_issues": period_unrated_result_issues,
+            "useful_result_rate": round(len(period_useful_cases) * 100 / period_rated_result_issues, 1) if period_rated_result_issues else 0.0,
             "eligible_issues": period_eligible_issues,
             "adoption_rate": round(avatar_issues * 100 / len(all_issue_cases), 1) if all_issue_cases else 0.0,
             "eligible_adoption_rate": round(avatar_issues * 100 / period_eligible_issues, 1) if period_eligible_issues else 0.0,
@@ -1293,6 +1685,15 @@ def _build_avatar_usage_payload(
             }
             for code, label in AVATAR_NON_USE_REASONS
         ],
+        "result_feedback_options": [
+            {"code": code, "label": label}
+            for code, label in AVATAR_RESULT_FEEDBACK_OPTIONS
+        ],
+        "result_failure_reason_options": [
+            {"code": code, "label": label}
+            for code, label in AVATAR_RESULT_FAILURE_REASONS
+        ],
+        "avatar_skill_options": list(AVATAR_SKILL_OPTIONS),
         "periods": payload_periods,
         "trend": trend,
     }
@@ -1356,6 +1757,7 @@ def _load_avatar_usage() -> dict:
         feedback_rows,
         today,
         non_use_reasons=_read_avatar_non_use_reasons(),
+        result_feedback=_read_avatar_result_feedback(),
     )
 
 
@@ -1585,8 +1987,9 @@ def _attach_team_loading_ownership(rows: list[dict]) -> list[dict]:
         for issue in row.get("issue_details") or []:
             ips_case_number = str(issue.get("ips_case_number") or "").strip()
             jira_id = str(issue.get("jira_id") or "").strip()
+            hsd_id = str(issue.get("hsd_id") or "").strip()
             comparison = reader_comparisons.get(category_model.category_override_key(issue)) or {}
-            if issue.get("source_type") != "hsd" and (comparison.get("category") or comparison.get("domain")):
+            if comparison.get("category") or comparison.get("domain"):
                 issue["case_reader"] = {
                     "category": str(comparison.get("category") or "").strip(),
                     "domain": str(comparison.get("domain") or "").strip(),
@@ -1595,7 +1998,7 @@ def _attach_team_loading_ownership(rows: list[dict]) -> list[dict]:
                     "evidence": [str(item).strip() for item in (comparison.get("evidence") or []) if isinstance(item, str) and item.strip()],
                     "confidence": comparison.get("confidence"),
                 }
-            prediction = reader_predictions.get(ips_case_number) or reader_predictions.get(jira_id) or {}
+            prediction = reader_predictions.get(ips_case_number) or reader_predictions.get(jira_id) or reader_predictions.get(hsd_id) or {}
             ownership_source = "case_reader" if prediction else ""
             if not ips_case_number and str(prediction.get("action_owner") or "").strip() in {"", "unknown"}:
                 jira_prediction = jira_predictions.get(jira_id) or {}
@@ -1704,8 +2107,9 @@ def _team_loading_case_reader_queue(base_queue: dict[str, dict], rows: list[dict
         for issue in row.get("issue_details") or []:
             case_number = str(issue.get("ips_case_number") or "").strip()
             jira_id = str(issue.get("jira_id") or "").strip()
-            issue_key = case_number or jira_id
-            if not issue_key or issue_key in queue or issue.get("source_type") == "hsd" or issue.get("is_stale"):
+            hsd_id = str(issue.get("hsd_id") or "").strip()
+            issue_key = case_number or jira_id or hsd_id
+            if not issue_key or issue_key in queue or issue.get("is_stale"):
                 continue
             queue[issue_key] = {
                 "ips_case_number": case_number,
@@ -1713,6 +2117,7 @@ def _team_loading_case_reader_queue(base_queue: dict[str, dict], rows: list[dict
                 "ips_url": "",
                 "ips_status": str(issue.get("issue_status") or "").strip(),
                 "jira_id": jira_id,
+                "hsd_id": hsd_id,
                 "engineer": engineer,
                 "created": str(issue.get("created") or "").strip(),
                 "technology": str(issue.get("technology") or "").strip(),
@@ -1728,6 +2133,7 @@ def _case_reader_queue_for_weight_rows(rows: list[dict]) -> dict[str, dict]:
         "source_type": row.get("source_type"),
         "ips_case_number": row.get("ips_case_number"),
         "jira_id": row.get("jira_id"),
+        "hsd_id": row.get("hsd_id"),
         "ips_title": row.get("title"),
         "technology": row.get("technology"),
     } for row in rows]
@@ -2001,7 +2407,13 @@ def _read_category_reviews() -> dict[str, dict]:
     with CATEGORY_REVIEW_PATH.open("r", encoding="utf-8-sig", newline="") as handle:
         reviews = {}
         for row in csv.DictReader(handle):
-            issue_key = str(row.get("issue_key") or row.get("ips_case_number") or row.get("jira_id") or "").strip()
+            issue_key = str(
+                row.get("issue_key")
+                or row.get("ips_case_number")
+                or row.get("jira_id")
+                or row.get("hsd_id")
+                or ""
+            ).strip()
             if issue_key:
                 reviews[issue_key] = row
         return reviews
@@ -3242,6 +3654,7 @@ def _category_review_loading_impact(
     row = {
         "ips_case_number": issue.get("ips_case_number", ""),
         "jira_id": issue.get("jira_id", ""),
+        "hsd_id": issue.get("hsd_id", ""),
         "title": issue["ips_title"],
         "technology": issue["technology"],
         "is_field_issue": "field issue" in issue["ips_title"].casefold(),
@@ -3291,6 +3704,7 @@ def _category_review_loading_impact(
 def _save_category_review(payload: dict) -> dict:
     case_number = str(payload.get("ips_case_number") or "").strip()
     jira_id = str(payload.get("jira_id") or "").strip().upper()
+    hsd_id = str(payload.get("hsd_id") or "").strip()
     human_category = str(payload.get("human_category") or "").strip()
     valid_raw = payload.get("is_valid_wireless_issue", True)
     is_valid_wireless_issue = str(valid_raw).strip().lower() not in {"0", "false", "no"}
@@ -3298,20 +3712,30 @@ def _save_category_review(payload: dict) -> dict:
     if case_number and case_number not in CATEGORY_CACHE["queue"]:
         _load_category_queue()
     issue = CATEGORY_CACHE["queue"].get(case_number) if case_number else None
-    if issue is None and jira_id:
+    if issue is None and (jira_id or hsd_id):
         active_loading = _load_test_team_loading()
         for engineer_row in active_loading.get("rows") or []:
-            detail = next(
-                (
-                    item for item in (engineer_row.get("issue_details") or [])
-                    if str(item.get("source_type") or "").strip().lower() == "jira"
-                    and str(item.get("jira_id") or "").strip().upper() == jira_id
-                ),
-                None,
-            )
+            if jira_id:
+                detail = next(
+                    (
+                        item for item in (engineer_row.get("issue_details") or [])
+                        if str(item.get("source_type") or "").strip().lower() == "jira"
+                        and str(item.get("jira_id") or "").strip().upper() == jira_id
+                    ),
+                    None,
+                )
+            else:
+                detail = next(
+                    (
+                        item for item in (engineer_row.get("issue_details") or [])
+                        if str(item.get("source_type") or "").strip().lower() == "hsd"
+                        and str(item.get("hsd_id") or "").strip() == hsd_id
+                    ),
+                    None,
+                )
             if detail:
                 technology = str(detail.get("technology") or "").strip()
-                if not technology:
+                if not technology and jira_id:
                     technology = {
                         "WIFI": "WiFi",
                         "BT": "BT",
@@ -3321,6 +3745,7 @@ def _save_category_review(payload: dict) -> dict:
                 issue = {
                     "ips_case_number": "",
                     "jira_id": jira_id,
+                    "hsd_id": "" if jira_id else hsd_id,
                     "ips_title": str(detail.get("ips_title") or "").strip(),
                     "technology": technology,
                     "predicted_category": str(detail.get("category") or "").strip(),
@@ -3352,6 +3777,7 @@ def _save_category_review(payload: dict) -> dict:
             review = {
                 "issue_key": issue_key,
                 "jira_id": jira_id,
+                "hsd_id": "" if (case_number or jira_id) else hsd_id,
                 "ips_title": issue["ips_title"],
                 # Saved so the weekly retrain learns from the same description/environment text the model predicts on.
                 "ips_description": CATEGORY_CACHE["details"].get(case_number, {}).get("llm_context", ""),
@@ -3404,6 +3830,9 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
             return
         if parsed.path == "/api/avatar-non-use-reason-submit":
             self._handle_avatar_non_use_reason_submit(from_post=False)
+            return
+        if parsed.path == "/api/avatar-result-feedback-submit":
+            self._handle_avatar_result_feedback_submit(from_post=False)
             return
         requested_path = Path(self.translate_path(self.path)).resolve()
         if requested_path == REVIEW_DATA_PATH.resolve() or REVIEW_DATA_PATH.resolve() in requested_path.parents:
@@ -3508,8 +3937,14 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/avatar-non-use-reason-submit":
             self._handle_avatar_non_use_reason_submit(from_post=True)
             return
+        if parsed.path == "/api/avatar-result-feedback-submit":
+            self._handle_avatar_result_feedback_submit(from_post=True)
+            return
         if parsed.path == "/api/avatar-non-use-reason":
             self._save_avatar_non_use_reason()
+            return
+        if parsed.path == "/api/avatar-result-feedback":
+            self._save_avatar_result_feedback()
             return
         if parsed.path == "/api/category-review":
             self._save_category_review()
@@ -3808,6 +4243,24 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
                 HTTPStatus.INTERNAL_SERVER_ERROR,
             )
 
+    def _save_avatar_result_feedback(self) -> None:
+        length = int(self.headers.get("Content-Length") or 0)
+        if not 0 < length <= 4096:
+            self._send_json({"message": "Invalid request body."}, HTTPStatus.BAD_REQUEST)
+            return
+        try:
+            payload = json.loads(self.rfile.read(length).decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError("Invalid request body.")
+            self._send_json(_save_avatar_result_feedback(payload))
+        except ValueError as exc:
+            self._send_json({"message": str(exc)}, HTTPStatus.BAD_REQUEST)
+        except Exception as exc:
+            self._send_json(
+                {"message": f"Unable to save feedback ({type(exc).__name__})."},
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+            )
+
     def _send_html(self, body_html: str, status: HTTPStatus = HTTPStatus.OK) -> None:
         body = body_html.encode("utf-8")
         self.send_response(status)
@@ -3852,6 +4305,50 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
         except Exception as exc:
             self._send_html(
                 _render_avatar_reason_submit_html(params, error_message=f"Unable to save reason ({type(exc).__name__})."),
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+            )
+
+    def _handle_avatar_result_feedback_submit(self, *, from_post: bool) -> None:
+        params: dict[str, str] = {}
+        if from_post:
+            length = int(self.headers.get("Content-Length") or 0)
+            if not 0 < length <= 8192:
+                self._send_html(_render_avatar_result_feedback_submit_html({}, error_message="Invalid submission size."), HTTPStatus.BAD_REQUEST)
+                return
+            raw = self.rfile.read(length).decode("utf-8", errors="replace")
+            content_type = self.headers.get_content_type()
+            if content_type == "application/json":
+                try:
+                    parsed_json = json.loads(raw)
+                    if isinstance(parsed_json, dict):
+                        params = {str(k): str(v or "") for k, v in parsed_json.items()}
+                except ValueError:
+                    self._send_html(_render_avatar_result_feedback_submit_html({}, error_message="Invalid JSON submission."), HTTPStatus.BAD_REQUEST)
+                    return
+            else:
+                params = {key: values[0] for key, values in parse_qs(raw, keep_blank_values=True).items() if values}
+        else:
+            parsed = urlparse(self.path)
+            params = {key: values[0] for key, values in parse_qs(parsed.query, keep_blank_values=True).items() if values}
+
+        raw_code = str(params.get("feedback_code") or "").strip()
+        feedback_code = AVATAR_RESULT_FEEDBACK_LEGACY_ALIASES.get(raw_code, raw_code)
+        failure_reason_code = str(params.get("failure_reason_code") or "").strip()
+        if not feedback_code or (
+            not from_post
+            and feedback_code in AVATAR_RESULT_NEEDS_IMPROVEMENT_CODES
+            and not failure_reason_code
+        ):
+            self._send_html(_render_avatar_result_feedback_submit_html(params))
+            return
+        try:
+            saved = _save_avatar_result_feedback(params)
+            self._send_html(_render_avatar_result_feedback_submit_html(params, saved_result=saved))
+        except ValueError as exc:
+            self._send_html(_render_avatar_result_feedback_submit_html(params, error_message=str(exc)), HTTPStatus.BAD_REQUEST)
+        except Exception as exc:
+            self._send_html(
+                _render_avatar_result_feedback_submit_html(params, error_message=f"Unable to save rating ({type(exc).__name__})."),
                 HTTPStatus.INTERNAL_SERVER_ERROR,
             )
 

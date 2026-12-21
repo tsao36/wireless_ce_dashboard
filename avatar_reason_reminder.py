@@ -58,6 +58,31 @@ def pending_non_use_issues_by_engineer(payload: dict, period: str = "month") -> 
     return pending
 
 
+def pending_result_feedback_issues_by_engineer(payload: dict, period: str = "month") -> dict[str, list[dict]]:
+    period_data = (payload.get("periods") or {}).get(period) or {}
+    pending: dict[str, list[dict]] = {}
+    for row in period_data.get("engineers") or []:
+        engineer = str(row.get("engineer") or "").strip()
+        if not engineer:
+            continue
+        missing = [
+            {
+                "ips_case_number": str(issue.get("ips_case_number") or ""),
+                "created": str(issue.get("created") or ""),
+                "title": str(issue.get("title") or ""),
+                "url": str(issue.get("url") or ""),
+                "technology": str(issue.get("avatar_technology") or ""),
+                "use_kind": str(issue.get("avatar_use_kind") or ""),
+            }
+            for issue in (row.get("issues") or [])
+            if issue.get("used_avatar") and not issue.get("result_feedback")
+        ]
+        if missing:
+            missing.sort(key=lambda item: (item["created"], item["ips_case_number"]), reverse=True)
+            pending[engineer] = missing
+    return pending
+
+
 def load_email_map(path: Path) -> dict[str, str]:
     data = json.loads(path.read_text(encoding="utf-8"))
     return {
@@ -87,94 +112,185 @@ def build_message(
     subject: str,
     max_issues: int,
     period: str,
+    unrated_used_issues: list[dict] | None = None,
 ) -> EmailMessage:
     clean_base = base_url.rstrip("/")
     submit_url = f"{clean_base}/api/avatar-non-use-reason-submit"
+    result_submit_url = f"{clean_base}/api/avatar-result-feedback-submit"
     dashboard_url = f"{clean_base}/index.html"
     shown = issues[:max_issues]
     hidden = len(issues) - len(shown)
+    used_list = list(unrated_used_issues or [])
+    shown_used = used_list[:max_issues]
+    hidden_used = len(used_list) - len(shown_used)
     count = f"{len(issues)} IPS issue{'s' if len(issues) != 1 else ''}"
+    used_count = f"{len(used_list)} AVATAR-used IPS issue{'s' if len(used_list) != 1 else ''}"
+
+    summary_parts: list[str] = []
+    if issues:
+        summary_parts.append(f"{count} without AVATAR activity and no non-use reason recorded yet")
+    if used_list:
+        summary_parts.append(f"{used_count} awaiting your usefulness rating")
 
     text_lines = [
         f"Hi {engineer},",
         "",
-        f"Daily 5 PM AVATAR reminder: you have {count} in this {period} without AVATAR activity and no non-use reason recorded yet.",
+        f"Daily 5 PM AVATAR reminder: in this {period} you have {' and '.join(summary_parts)}.",
         f"Dashboard: {dashboard_url}",
         "",
     ]
-    for issue in shown:
-        fallback_qs = urlencode({
-            "ips_case_number": issue["ips_case_number"],
-            "engineer": engineer,
-            "issue_created": issue["created"],
-            "issue_title": issue["title"][:200],
-        })
-        text_lines.append(
-            f"- IPS {issue['ips_case_number']} ({issue['created']}): {issue['title']}\n"
-            f"  Select reason: {submit_url}?{fallback_qs}"
-        )
-    if hidden:
-        text_lines.append(f"...and {hidden} more on the AVATAR Usage dashboard.")
-    text_lines += ["", "Your feedback helps us improve AVATAR and build missing skill.md coverage. Thank you!"]
-
-    rows_html_parts: list[str] = []
-    for issue in shown:
-        ips = issue["ips_case_number"]
-        created = issue["created"]
-        title = issue["title"]
-        url = issue["url"]
-        case_html = (
-            f'<a href="{html.escape(url)}" style="color:#0873B9;font-weight:700;text-decoration:none">IPS {html.escape(ips)}</a>'
-            if url.lower().startswith("https://")
-            else f"<strong>IPS {html.escape(ips)}</strong>"
-        )
-        base_params = {
-            "ips_case_number": ips,
-            "engineer": engineer,
-            "issue_created": created,
-            "issue_title": title[:200],
-        }
-        button_parts: list[str] = []
-        for code, full_label in dashboard.AVATAR_NON_USE_REASONS:
-            short_label = EMAIL_BUTTON_LABELS.get(code, full_label)
-            if code == "other":
-                href = f"{submit_url}?{urlencode(base_params)}"
-                style = "display:inline-block;margin:0 5px 5px 0;padding:4px 9px;border:1px solid #9AA7B8;border-radius:4px;background-color:#FFFFFF;color:#151C27;font-size:12px;font-weight:600;text-decoration:none"
-            else:
-                href = f"{submit_url}?{urlencode({**base_params, 'reason_code': code})}"
-                if code == dashboard.AVATAR_WAITING_LOGS_REASON_CODE:
-                    style = "display:inline-block;margin:0 5px 5px 0;padding:4px 9px;border:1px solid #E5C77B;border-radius:4px;background-color:#FBECC9;color:#7A4F01;font-size:12px;font-weight:600;text-decoration:none"
-                elif code in dashboard.AVATAR_INELIGIBLE_REASON_CODES:
-                    style = "display:inline-block;margin:0 5px 5px 0;padding:4px 9px;border:1px solid #C4CED9;border-radius:4px;background-color:#E3E8EE;color:#455568;font-size:12px;font-weight:600;text-decoration:none"
-                else:
-                    style = "display:inline-block;margin:0 5px 5px 0;padding:4px 9px;border:1px solid #B6D4EA;border-radius:4px;background-color:#EBF4FB;color:#0B568A;font-size:12px;font-weight:600;text-decoration:none"
-            button_parts.append(
-                f'<a href="{html.escape(href)}" title="{html.escape(full_label)}" style="{style}">{html.escape(short_label)}</a>'
+    if shown:
+        text_lines.append("Non-AVATAR issues missing a reason:")
+        for issue in shown:
+            fallback_qs = urlencode({
+                "ips_case_number": issue["ips_case_number"],
+                "engineer": engineer,
+                "issue_created": issue["created"],
+                "issue_title": issue["title"][:200],
+            })
+            text_lines.append(
+                f"- IPS {issue['ips_case_number']} ({issue['created']}): {issue['title']}\n"
+                f"  Select reason: {submit_url}?{fallback_qs}"
             )
-        buttons_html = " ".join(button_parts)
-        rows_html_parts.append(
-            "<tr>"
-            f"<td style='padding:10px 10px 10px 0;border-bottom:1px solid #d8dce4;white-space:nowrap;vertical-align:top'>{case_html}<br><span style='color:#667085;font-size:11px'>{html.escape(created)}</span></td>"
-            f"<td style='padding:10px 12px 10px 0;border-bottom:1px solid #d8dce4;vertical-align:top'>"
-            f"<div style='margin-bottom:8px;font-weight:600'>{html.escape(title or '-')}</div>"
-            f"<div>{buttons_html}</div>"
-            "</td>"
-            "</tr>"
+        if hidden:
+            text_lines.append(f"...and {hidden} more on the AVATAR Usage dashboard.")
+        text_lines.append("")
+    if shown_used:
+        text_lines.append("AVATAR-used issues awaiting usefulness feedback:")
+        for issue in shown_used:
+            base_qs = urlencode({
+                "ips_case_number": issue["ips_case_number"],
+                "engineer": engineer,
+                "issue_created": issue["created"],
+                "issue_title": issue["title"][:200],
+                "issue_url": issue.get("url", ""),
+                "technology": issue.get("technology", ""),
+                "use_kind": issue.get("use_kind", ""),
+            })
+            text_lines.append(
+                f"- IPS {issue['ips_case_number']} ({issue['created']}): {issue['title']}\n"
+                f"  Useful (1-click): {result_submit_url}?{base_qs}&feedback_code=useful\n"
+                f"  Partially useful / Not useful: {result_submit_url}?{base_qs}"
+            )
+        if hidden_used:
+            text_lines.append(f"...and {hidden_used} more on the AVATAR Usage dashboard.")
+        text_lines.append("")
+    text_lines.append("Your feedback helps us improve AVATAR and build missing skill.md coverage. Thank you!")
+
+    sections_html: list[str] = []
+    if shown:
+        rows_html_parts: list[str] = []
+        for issue in shown:
+            ips = issue["ips_case_number"]
+            created = issue["created"]
+            title = issue["title"]
+            url = issue["url"]
+            case_html = (
+                f'<a href="{html.escape(url)}" style="color:#0873B9;font-weight:700;text-decoration:none">IPS {html.escape(ips)}</a>'
+                if url.lower().startswith("https://")
+                else f"<strong>IPS {html.escape(ips)}</strong>"
+            )
+            base_params = {
+                "ips_case_number": ips,
+                "engineer": engineer,
+                "issue_created": created,
+                "issue_title": title[:200],
+            }
+            button_parts: list[str] = []
+            for code, full_label in dashboard.AVATAR_NON_USE_REASONS:
+                short_label = EMAIL_BUTTON_LABELS.get(code, full_label)
+                if code == "other":
+                    href = f"{submit_url}?{urlencode(base_params)}"
+                    style = "display:inline-block;margin:0 5px 5px 0;padding:4px 9px;border:1px solid #9AA7B8;border-radius:4px;background-color:#FFFFFF;color:#151C27;font-size:12px;font-weight:600;text-decoration:none"
+                else:
+                    href = f"{submit_url}?{urlencode({**base_params, 'reason_code': code})}"
+                    if code == dashboard.AVATAR_WAITING_LOGS_REASON_CODE:
+                        style = "display:inline-block;margin:0 5px 5px 0;padding:4px 9px;border:1px solid #E5C77B;border-radius:4px;background-color:#FBECC9;color:#7A4F01;font-size:12px;font-weight:600;text-decoration:none"
+                    elif code in dashboard.AVATAR_INELIGIBLE_REASON_CODES:
+                        style = "display:inline-block;margin:0 5px 5px 0;padding:4px 9px;border:1px solid #C4CED9;border-radius:4px;background-color:#E3E8EE;color:#455568;font-size:12px;font-weight:600;text-decoration:none"
+                    else:
+                        style = "display:inline-block;margin:0 5px 5px 0;padding:4px 9px;border:1px solid #B6D4EA;border-radius:4px;background-color:#EBF4FB;color:#0B568A;font-size:12px;font-weight:600;text-decoration:none"
+                button_parts.append(
+                    f'<a href="{html.escape(href)}" title="{html.escape(full_label)}" style="{style}">{html.escape(short_label)}</a>'
+                )
+            buttons_html = " ".join(button_parts)
+            rows_html_parts.append(
+                "<tr>"
+                f"<td style='padding:10px 10px 10px 0;border-bottom:1px solid #d8dce4;white-space:nowrap;vertical-align:top'>{case_html}<br><span style='color:#667085;font-size:11px'>{html.escape(created)}</span></td>"
+                f"<td style='padding:10px 12px 10px 0;border-bottom:1px solid #d8dce4;vertical-align:top'>"
+                f"<div style='margin-bottom:8px;font-weight:600'>{html.escape(title or '-')}</div>"
+                f"<div>{buttons_html}</div>"
+                "</td>"
+                "</tr>"
+            )
+        more_html = f"<p>...and {hidden} more on the AVATAR Usage dashboard.</p>" if hidden else ""
+        sections_html.append(
+            "<h3 style='margin:18px 0 8px;color:#152536;font-size:15px'>Why was AVATAR not used?</h3>"
+            "<table style='border-collapse:collapse;width:100%;max-width:920px'>"
+            "<thead><tr style='background:#152536;color:#FAF9F3'>"
+            "<th style='text-align:left;padding:8px 10px'>IPS Case</th>"
+            "<th style='text-align:left;padding:8px 10px'>Issue &amp; One-Click Reason (click to submit)</th>"
+            "</tr></thead>"
+            f"<tbody>{''.join(rows_html_parts)}</tbody></table>{more_html}"
         )
 
-    more_html = f"<p>...and {hidden} more on the AVATAR Usage dashboard.</p>" if hidden else ""
+    if shown_used:
+        used_rows_parts: list[str] = []
+        rating_buttons = (
+            ("useful", "Useful (1-click)", "display:inline-block;margin:0 5px 5px 0;padding:4px 10px;border:1px solid #8CCBB9;border-radius:4px;background-color:#D6EEE8;color:#0E5A47;font-size:12px;font-weight:600;text-decoration:none"),
+            ("partial", "Partially useful", "display:inline-block;margin:0 5px 5px 0;padding:4px 10px;border:1px solid #E5C77B;border-radius:4px;background-color:#FBECC9;color:#7A4F01;font-size:12px;font-weight:600;text-decoration:none"),
+            ("not_useful", "Not useful", "display:inline-block;margin:0 5px 5px 0;padding:4px 10px;border:1px solid #E4B297;border-radius:4px;background-color:#FDE6CE;color:#9A470A;font-size:12px;font-weight:600;text-decoration:none"),
+        )
+        for issue in shown_used:
+            ips = issue["ips_case_number"]
+            created = issue["created"]
+            title = issue["title"]
+            url = issue["url"]
+            case_html = (
+                f'<a href="{html.escape(url)}" style="color:#0873B9;font-weight:700;text-decoration:none">IPS {html.escape(ips)}</a>'
+                if url.lower().startswith("https://")
+                else f"<strong>IPS {html.escape(ips)}</strong>"
+            )
+            base_params = {
+                "ips_case_number": ips,
+                "engineer": engineer,
+                "issue_created": created,
+                "issue_title": title[:200],
+                "issue_url": url,
+                "technology": issue.get("technology", ""),
+                "use_kind": issue.get("use_kind", ""),
+            }
+            btn_html = " ".join(
+                f'<a href="{html.escape(f"{result_submit_url}?{urlencode({**base_params, **dict(feedback_code=code)})}")}" style="{style}">{html.escape(label)}</a>'
+                for code, label, style in rating_buttons
+            )
+            used_rows_parts.append(
+                "<tr>"
+                f"<td style='padding:10px 10px 10px 0;border-bottom:1px solid #d8dce4;white-space:nowrap;vertical-align:top'>{case_html}<br><span style='color:#667085;font-size:11px'>{html.escape(created)}</span></td>"
+                f"<td style='padding:10px 12px 10px 0;border-bottom:1px solid #d8dce4;vertical-align:top'>"
+                f"<div style='margin-bottom:8px;font-weight:600'>{html.escape(title or '-')}</div>"
+                f"<div>{btn_html}</div>"
+                "</td>"
+                "</tr>"
+            )
+        more_used_html = f"<p>...and {hidden_used} more on the AVATAR Usage dashboard.</p>" if hidden_used else ""
+        sections_html.append(
+            "<h3 style='margin:22px 0 8px;color:#152536;font-size:15px'>Was AVATAR's analysis useful?</h3>"
+            "<table style='border-collapse:collapse;width:100%;max-width:920px'>"
+            "<thead><tr style='background:#136A58;color:#FAF9F3'>"
+            "<th style='text-align:left;padding:8px 10px'>IPS Case</th>"
+            "<th style='text-align:left;padding:8px 10px'>AVATAR-Used Issue &amp; Usefulness Rating</th>"
+            "</tr></thead>"
+            f"<tbody>{''.join(used_rows_parts)}</tbody></table>{more_used_html}"
+        )
+
     body_html = (
         "<html><body style='font-family:Segoe UI,Arial,sans-serif;font-size:13px;color:#151C27'>"
         f"<p>Hi {html.escape(engineer)},</p>"
-        f"<p>Daily 5:00 PM reminder: you have <strong>{count}</strong> in this {html.escape(period)} without AVATAR activity and no reason selected yet.</p>"
-        "<p>Click any reason button below an issue to <strong>save it immediately</strong> to the AVATAR Usage dashboard (you can also add an optional note on the confirmation page).</p>"
+        f"<p>Daily 5:00 PM reminder: in this {html.escape(period)} you have <strong>{html.escape(' and '.join(summary_parts))}</strong>.</p>"
+        "<p>Click any button below an issue to <strong>save it directly</strong> to the AVATAR Usage dashboard (for <em>Partially useful</em> or <em>Not useful</em>, you can pick what went wrong and the related skill).</p>"
         f"<p><a href=\"{html.escape(dashboard_url)}\" style='font-weight:700;color:#0873B9'>Open AVATAR Usage Dashboard</a></p>"
-        "<table style='border-collapse:collapse;width:100%;max-width:920px'>"
-        "<thead><tr style='background:#152536;color:#FAF9F3'>"
-        "<th style='text-align:left;padding:8px 10px'>IPS Case</th>"
-        "<th style='text-align:left;padding:8px 10px'>Issue &amp; One-Click Reason (click to submit)</th>"
-        "</tr></thead>"
-        f"<tbody>{''.join(rows_html_parts)}</tbody></table>{more_html}"
+        f"{''.join(sections_html)}"
         "<p style='margin-top:16px;color:#4F5D70'>Your feedback helps us improve AVATAR and add missing <code>skill.md</code> coverage. Thank you!</p>"
         "</body></html>"
     )
@@ -195,7 +311,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--period", choices=("week", "month", "year"), default="month", help="AVATAR period to check for uncategorized non-AVATAR issues.")
     parser.add_argument("--recipients", default=str(ROOT / "recipients.json"), help="JSON file with reporter_email_map.")
     parser.add_argument("--base-url", default=os.environ.get("AVATAR_DASHBOARD_BASE_URL", DEFAULT_BASE_URL))
-    parser.add_argument("--subject", default="Daily 5 PM Reminder: Select why AVATAR was not used on your IPS issues")
+    parser.add_argument("--subject", default="", help="Override email subject (default adapts to pending non-use vs usefulness items).")
     parser.add_argument("--cc", default=os.environ.get("AVATAR_REMINDER_CC", ""), help="Comma-separated CC addresses.")
     parser.add_argument("--engineer", action="append", default=[], help="Only remind this engineer (repeatable).")
     parser.add_argument("--max-issues", type=int, default=25, help="Most issues listed per email.")
@@ -219,34 +335,59 @@ def main() -> int:
     sender = smtp_settings["SMTP_FROM"]
 
     payload = dashboard._load_avatar_usage()
-    pending = pending_non_use_issues_by_engineer(payload, period=args.period)
+    pending_non_use = pending_non_use_issues_by_engineer(payload, period=args.period)
+    pending_used_unrated = pending_result_feedback_issues_by_engineer(payload, period=args.period)
     email_map = load_email_map(Path(args.recipients))
     only = {name.strip().casefold() for name in args.engineer if name.strip()}
     cc = [address.strip() for address in args.cc.split(",") if "@" in address]
 
+    all_engineers = sorted(set(pending_non_use) | set(pending_used_unrated), key=str.casefold)
     messages: list[EmailMessage] = []
-    for engineer, issues in sorted(pending.items(), key=lambda item: item[0].casefold()):
+    for engineer in all_engineers:
         if only and engineer.casefold() not in only:
             continue
+        non_use_issues = pending_non_use.get(engineer, [])
+        used_unrated_issues = pending_used_unrated.get(engineer, [])
         address = resolve_engineer_email(engineer, email_map)
         if not address:
-            LOG.warning("No email for %s in %s; skipped %d pending issue(s).", engineer, Path(args.recipients).name, len(issues))
+            LOG.warning(
+                "No email for %s in %s; skipped %d non-use and %d unrated AVATAR issue(s).",
+                engineer,
+                Path(args.recipients).name,
+                len(non_use_issues),
+                len(used_unrated_issues),
+            )
             continue
+        if args.subject:
+            email_subject = args.subject
+        elif non_use_issues and used_unrated_issues:
+            email_subject = "Daily 5 PM AVATAR Reminder: Share non-use reasons and usefulness ratings"
+        elif used_unrated_issues:
+            email_subject = "Daily 5 PM AVATAR Reminder: Rate whether AVATAR analysis was useful"
+        else:
+            email_subject = "Daily 5 PM Reminder: Select why AVATAR was not used on your IPS issues"
         messages.append(build_message(
             engineer,
-            issues,
+            non_use_issues,
             base_url=args.base_url,
             sender=sender or "dry-run@localhost",
             recipient=args.to_override or address,
             cc=[] if args.to_override else cc,
-            subject=args.subject,
+            subject=email_subject,
             max_issues=args.max_issues,
             period=args.period,
+            unrated_used_issues=used_unrated_issues,
         ))
-        LOG.info("%s (%s): %d pending non-AVATAR issue(s)", engineer, address, len(issues))
+        LOG.info(
+            "%s (%s): %d pending non-AVATAR issue(s), %d unrated AVATAR-used issue(s)",
+            engineer,
+            address,
+            len(non_use_issues),
+            len(used_unrated_issues),
+        )
 
     if not messages:
-        LOG.info("No pending AVATAR non-use reasons for mapped engineers; nothing to send.")
+        LOG.info("No pending AVATAR reasons or usefulness ratings for mapped engineers; nothing to send.")
         return 0
     if args.dry_run:
         print(messages[0].get_body(("plain",)).get_content())

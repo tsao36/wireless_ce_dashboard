@@ -231,7 +231,7 @@
     .avatar-period-control button:focus-visible { position:relative; z-index:1; outline:3px solid var(--accent); outline-offset:-3px; }
     .avatar-search { min-width:220px; }
     .avatar-status { min-height:20px; margin:0; padding:8px 20px; color:var(--muted); font:12px "Segoe UI",Tahoma,sans-serif; }
-    .avatar-summary { display:grid; grid-template-columns:repeat(5,minmax(130px,1fr)); gap:1px; padding:1px; background:var(--line); border-bottom:1px solid var(--line); }
+    .avatar-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:1px; padding:1px; background:var(--line); border-bottom:1px solid var(--line); }
     .avatar-stat { min-width:0; padding:14px 18px; background:#fff; }
     .avatar-stat span { display:block; color:var(--muted); font-size:11px; font-weight:700; text-transform:uppercase; }
     .avatar-stat strong { display:block; margin-top:4px; color:var(--ink); font-size:25px; font-variant-numeric:tabular-nums; }
@@ -270,13 +270,22 @@
     .avatar-usage-badge.not-used { color:#8A3F31; background:#F3DDD7; }
     .avatar-usage-badge.waiting-logs { color:#7A4F01; background:#FBECC9; }
     .avatar-usage-badge.not-eligible { color:#455568; background:#E3E8EE; }
+    .avatar-usage-badge.useful { color:#0E5A47; background:#C5ECE0; }
+    .avatar-usage-badge.partial { color:#7A4F01; background:#FBECC9; }
+    .avatar-usage-badge.not-ideal { color:#9A470A; background:#FDE6CE; }
     .avatar-reason-button { padding:2px 7px; border:1px solid #9AA7B8; border-radius:3px; color:var(--ink); background:#fff; font:700 10px "Segoe UI",Tahoma,sans-serif; cursor:pointer; white-space:nowrap; }
     .avatar-reason-button:hover,.avatar-reason-button:focus-visible { border-color:var(--accent); color:var(--accent); outline:2px solid rgba(188,112,74,.25); }
     .avatar-reason-button.has-reason { border-color:#0873B9; color:#0873B9; background:#EBF4FB; }
+    .avatar-reason-button.has-useful { border-color:#138A72; color:#0E5A47; background:#E5F6F0; }
+    .avatar-reason-button.has-partial { border-color:#B57B14; color:#7A4F01; background:#FEF6E4; }
+    .avatar-reason-button.has-feedback { border-color:#B55414; color:#9A470A; background:#FEF1E4; }
     .avatar-saved-reason { margin-top:4px; padding:3px 7px; border-left:2px solid #0873B9; background:#EBF4FB; color:#1E3A56; font-size:11px; line-height:1.35; overflow-wrap:anywhere; }
+    .avatar-saved-feedback { margin-top:4px; padding:3px 7px; border-left:2px solid #C86A2B; background:#FEF1E4; color:#6B3108; font-size:11px; line-height:1.35; overflow-wrap:anywhere; }
+    .avatar-saved-feedback.useful { border-left-color:#138A72; background:#E5F6F0; color:#12493D; }
+    .avatar-saved-feedback.partial { border-left-color:#C98A1A; background:#FEF6E4; color:#664204; }
     .avatar-reason-form { display:grid; gap:12px; }
     .avatar-reason-form label { display:grid; gap:5px; color:var(--muted); font-size:12px; font-weight:700; }
-    .avatar-reason-form select,.avatar-reason-form textarea { width:100%; padding:8px 10px; border:1px solid #7686A3; border-radius:5px; color:var(--ink); background:#fff; font:13px "Segoe UI",Tahoma,sans-serif; }
+    .avatar-reason-form select,.avatar-reason-form input[type="text"],.avatar-reason-form textarea { width:100%; padding:8px 10px; border:1px solid #7686A3; border-radius:5px; color:var(--ink); background:#fff; font:13px "Segoe UI",Tahoma,sans-serif; }
     .avatar-reason-form textarea { min-height:74px; resize:vertical; }
     .avatar-reason-form-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; margin-top:4px; }
     .avatar-reason-form-actions button { min-height:34px; padding:6px 14px; border:1px solid var(--line); border-radius:5px; color:var(--ink); background:#fff; font:700 13px "Segoe UI",Tahoma,sans-serif; cursor:pointer; }
@@ -433,6 +442,7 @@
         <div class="avatar-stat"><span>Eligible adoption</span><strong id="avatar-eligible-adoption-rate">-</strong><small id="avatar-eligible-detail">Excluding waiting/admin cases</small></div>
         <div class="avatar-stat"><span>Raw adoption</span><strong id="avatar-adoption-rate">-</strong><small>AVATAR / all IPS cases</small></div>
         <div class="avatar-stat"><span>Covered cases</span><strong id="avatar-covered-cases">-</strong><small id="avatar-covered-detail">AVATAR / created IPS</small></div>
+        <div class="avatar-stat"><span>Useful analysis</span><strong id="avatar-useful-rate">-</strong><small id="avatar-useful-detail">Per-IPS usefulness rating</small></div>
         <div class="avatar-stat"><span>AVATAR uses</span><strong id="avatar-use-count">-</strong><small id="avatar-mode-detail">Analyses and chats</small></div>
         <div class="avatar-stat"><span>Active users</span><strong id="avatar-active-users">-</strong><small>Unique accounts in period</small></div>
       </div>
@@ -443,6 +453,8 @@
       </div>
       <section class="avatar-section" aria-labelledby="avatar-trend-title"><div class="avatar-section-head"><h3 id="avatar-trend-title">12-week usage momentum</h3><span>Weekly trend</span></div><p class="avatar-trend-description" id="avatar-trend-description"><strong>Bar height and number = total AVATAR uses that week.</strong> The label shows the week start. Hover over a bar to see the number of unique IPS cases and active users, so rising bars indicate broader or more frequent AVATAR adoption.</p><div class="avatar-trend-wrap"><div class="avatar-trend" id="avatar-trend" role="img" aria-labelledby="avatar-trend-title" aria-describedby="avatar-trend-description"></div></div></section>
       <section class="avatar-section avatar-reason-stats-section" aria-labelledby="avatar-waiting-logs-title"><div class="avatar-section-head"><h3 id="avatar-waiting-logs-title">Waiting on debug data (follow-up queue)</h3><span id="avatar-waiting-logs-caption">Cases awaiting customer logs before AVATAR can be run</span></div><div class="avatar-reason-stats-wrap"><table class="avatar-reason-stats-table"><thead><tr><th scope="col">IPS</th><th scope="col">Engineer</th><th scope="col">Created</th><th scope="col">Title</th><th scope="col">Note</th><th scope="col">Action</th></tr></thead><tbody id="avatar-waiting-logs-body"></tbody></table></div></section>
+      <section class="avatar-section avatar-reason-stats-section" aria-labelledby="avatar-usefulness-stats-title"><div class="avatar-section-head"><h3 id="avatar-usefulness-stats-title">AVATAR analysis usefulness statistics (per IPS)</h3><span id="avatar-usefulness-stats-caption">AVATAR-used IPS cases with and without a useful analysis result</span></div><div class="avatar-reason-stats-wrap"><table class="avatar-reason-stats-table"><thead><tr><th scope="col">Analysis outcome (per IPS)</th><th scope="col" class="num">IPS cases</th><th scope="col" class="num">% of rated</th><th scope="col" class="num">% of AVATAR IPS</th><th scope="col" class="num">Engineers</th><th scope="col">Recent notes</th></tr></thead><tbody id="avatar-usefulness-stats-body"></tbody><tfoot id="avatar-usefulness-stats-foot"></tfoot></table></div></section>
+      <section class="avatar-section avatar-reason-stats-section" aria-labelledby="avatar-result-feedback-title"><div class="avatar-section-head"><h3 id="avatar-result-feedback-title">AVATAR results needing skill improvement</h3><span id="avatar-result-feedback-caption">Cases rated partially useful or not useful</span></div><div class="avatar-reason-stats-wrap"><table class="avatar-reason-stats-table"><thead><tr><th scope="col">IPS</th><th scope="col">Engineer</th><th scope="col">Outcome</th><th scope="col">Skill</th><th scope="col">What went wrong</th><th scope="col">What AVATAR missed / note</th><th scope="col">Action</th></tr></thead><tbody id="avatar-result-feedback-body"></tbody></table></div></section>
       <section class="avatar-section avatar-reason-stats-section" aria-labelledby="avatar-reason-stats-title"><div class="avatar-section-head"><h3 id="avatar-reason-stats-title">Non-use reason statistics</h3><span id="avatar-reason-stats-caption">Reasons engineers could not use AVATAR in selected period</span></div><div class="avatar-reason-stats-wrap"><table class="avatar-reason-stats-table"><thead><tr><th scope="col">Reason AVATAR was not used</th><th scope="col" class="num">Cases</th><th scope="col" class="num">% of explained</th><th scope="col" class="num">% of non-AVATAR</th><th scope="col" class="num">Engineers</th><th scope="col">Recent notes</th></tr></thead><tbody id="avatar-reason-stats-body"></tbody><tfoot id="avatar-reason-stats-foot"></tfoot></table></div></section>
     </section>
     <section class="panel engineer-status-panel" id="engineer-status-view" role="tabpanel" aria-labelledby="engineer-status-tab" hidden>
@@ -526,6 +538,7 @@
   </main>
   <dialog id="weights-modal" aria-labelledby="weights-title"><div class="modal-head"><h2 id="weights-title">Current loading weights</h2><button class="modal-close" type="button" id="close-weights" aria-label="Close weights">&times;</button></div><div class="modal-body" id="weights-body"><p class="modal-note">Loading weight configuration...</p></div></dialog>
   <dialog id="calculation-modal" aria-labelledby="calculation-title"><div class="modal-head"><h2 id="calculation-title">Weighted loading calculation</h2><button class="modal-close" type="button" id="close-calculation" aria-label="Close calculation">&times;</button></div><div class="modal-body" id="calculation-body"></div></dialog>
+  <dialog id="avatar-result-feedback-modal" aria-labelledby="avatar-result-feedback-modal-title"><div class="modal-head"><h2 id="avatar-result-feedback-modal-title">AVATAR analysis usefulness</h2><button class="modal-close" type="button" id="close-avatar-result-feedback" aria-label="Close result feedback dialog">&times;</button></div><div class="modal-body"><p class="modal-note" id="avatar-result-feedback-issue-meta"></p><form class="avatar-reason-form" id="avatar-result-feedback-form"><label>How useful was AVATAR's analysis?<select id="avatar-result-feedback-select" required></select></label><label id="avatar-result-feedback-reason-wrap" hidden>What went wrong?<select id="avatar-result-feedback-reason"></select></label><label>Related AVATAR skill (optional)<select id="avatar-result-feedback-skill"></select></label><label><span id="avatar-result-feedback-note-label">Notes (optional)</span><textarea id="avatar-result-feedback-note" maxlength="500" placeholder="Optional note about what helped or what AVATAR missed..."></textarea></label><div class="avatar-reason-form-actions"><button type="button" id="clear-avatar-result-feedback" hidden>Clear rating</button><button type="button" id="cancel-avatar-result-feedback">Cancel</button><button class="primary" type="submit" id="save-avatar-result-feedback">Save rating</button></div></form></div></dialog>
   <dialog id="avatar-reason-modal" aria-labelledby="avatar-reason-title"><div class="modal-head"><h2 id="avatar-reason-title">Why was AVATAR not used?</h2><button class="modal-close" type="button" id="close-avatar-reason" aria-label="Close reason dialog">&times;</button></div><div class="modal-body"><p class="modal-note" id="avatar-reason-issue-meta"></p><form class="avatar-reason-form" id="avatar-reason-form"><label>Reason<select id="avatar-reason-select" required></select></label><label>Optional note (e.g., missing skill.md domain or failure detail)<textarea id="avatar-reason-note" maxlength="300" placeholder="Add context to help improve AVATAR or skill.md..."></textarea></label><div class="avatar-reason-form-actions"><button type="button" id="clear-avatar-reason" hidden>Clear reason</button><button type="button" id="cancel-avatar-reason">Cancel</button><button class="primary" type="submit" id="save-avatar-reason">Save reason</button></div></form></div></dialog>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
   <script src="engineer_headshots.js?v=2"></script>
@@ -535,7 +548,6 @@
     const money = value => Number(value || 0).toFixed(2);
     const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
     function caseReaderHtml(issue, category) {
-      if (issue.source_type === 'hsd') return 'Not categorized';
       const reader = issue.case_reader;
       const readerCategory = String(reader?.category || '');
       const readerLabel = readerCategory || (reader?.domain ? `Unmapped: ${reader.domain}` : 'Pending');
@@ -697,7 +709,7 @@
         const categories = Object.entries(row.category_counts || {}).filter(([, count]) => Number(count) > 0).sort((left, right) => Number(right[1]) - Number(left[1]) || left[0].localeCompare(right[0]));
         const issueDetails = Array.isArray(row.issue_details) ? row.issue_details : null;
         const issueRows = (issueDetails || []).map(issue => {
-          const category = String(issue.category || (issue.source_type === 'hsd' ? 'HSD (not categorized)' : 'Uncategorized'));
+          const category = String(issue.category || 'Uncategorized');
           const hsdIds = [...new Set([...(Array.isArray(issue.hsd_ids) ? issue.hsd_ids : []), issue.hsd_id].filter(Boolean).map(String))];
           const identifiers = [['IPS', issue.ips_case_number], ...hsdIds.map(id => ['HSD', id]), ['Jira', issue.jira_id]].filter(([, value]) => value).map(([label, value]) => {
             const identifier = `${label} ${value}`;
@@ -717,19 +729,21 @@
             : 'Ownership unknown';
           const ownershipClass = issue.action_owner === 'customer' ? 'customer'
             : issue.action_owner === 'intel' ? '' : 'unknown';
+          const sourceLabel = issue.source_type === 'jira' ? 'Jira' : issue.source_type === 'hsd' ? 'HSD' : 'IPS';
           const ownershipTitle = issue.next_action || (
             sourceStatus
-              ? `Current ${issue.source_type === 'jira' ? 'Jira' : 'IPS'} status: ${sourceStatus}. Who must act next is not available.`
+              ? `Current ${sourceLabel} status: ${sourceStatus}. Who must act next is not available.`
               : 'Who must act next is not available.'
           );
           const ownershipBadge = `<span class="ownership-status ${ownershipClass}" title="${esc(ownershipTitle)}">${esc(ownership)}</span>`;
           const availableCategories = [...new Set([...currentSnapshot.categories, category].filter(Boolean))].sort((left, right) => left.localeCompare(right));
-          const correctionKey = issue.ips_case_number || issue.jira_id;
-          const correction = correctionKey && issue.source_type !== 'hsd'
-            ? `<div class="issue-correction"><select data-category-key="${esc(correctionKey)}" aria-label="Correct category for ${esc(issue.ips_case_number ? `IPS ${issue.ips_case_number}` : issue.jira_id)}"><option value="">Choose correct category...</option>${availableCategories.map(name => `<option value="${esc(name)}"${name === category ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select><button type="button" data-action="update-category" data-case="${esc(issue.ips_case_number || '')}" data-jira="${esc(issue.jira_id || '')}" data-engineer="${esc(row.name)}" aria-label="Update category for ${esc(issue.ips_case_number ? `IPS ${issue.ips_case_number}` : issue.jira_id)}">Update</button></div>`
+          const correctionKey = issue.ips_case_number || issue.jira_id || issue.hsd_id;
+          const correctionLabel = issue.ips_case_number ? `IPS ${issue.ips_case_number}` : issue.jira_id ? issue.jira_id : `HSD ${issue.hsd_id}`;
+          const correction = correctionKey
+            ? `<div class="issue-correction"><select data-category-key="${esc(correctionKey)}" aria-label="Correct category for ${esc(correctionLabel)}"><option value="">Choose correct category...</option>${availableCategories.map(name => `<option value="${esc(name)}"${name === category ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select><button type="button" data-action="update-category" data-case="${esc(issue.ips_case_number || '')}" data-jira="${esc(issue.jira_id || '')}" data-hsd="${esc(issue.hsd_id || '')}" data-engineer="${esc(row.name)}" aria-label="Update category for ${esc(correctionLabel)}">Update</button></div>`
             : '';
-          const method = issue.category_method || (issue.source_type === 'hsd' ? 'Not categorized' : 'Not recorded');
-          const reason = issue.category_reason || (issue.source_type === 'hsd' ? 'HSD issues use a fixed weight.' : 'The decision method was not saved for this snapshot.');
+          const method = issue.category_method || 'Not recorded';
+          const reason = issue.category_reason || 'The decision method was not saved for this snapshot.';
           const confidence = method === 'Machine learning' && issue.category_confidence != null && Number.isFinite(Number(issue.category_confidence)) ? ` (${Math.round(Number(issue.category_confidence) * 100)}% confidence)` : '';
           const readerMarkup = caseReaderHtml(issue, category);
           return `<tr><td>${esc(({ valid_ips: 'IPS', hsd: 'HSD', jira: 'Jira' })[issue.source_type] || 'Issue')}</td><td class="issue-title">${esc(issue.ips_title || '-')}<span class="issue-identifiers">${identifiers || 'No issue ID'}</span></td><td class="issue-category"><div class="issue-category-head"><span class="issue-category-label">${esc(category)}</span>${correction}</div><div class="issue-category-meta"><span class="issue-weight">${weight}</span>${ownershipBadge}</div><div class="issue-category-decision"><strong>${esc(method)}</strong>${esc(confidence)}: ${esc(reason)}</div></td><td class="issue-reader">${readerMarkup}</td><td class="issue-date">${esc(issue.created || '-')}</td></tr>`;
@@ -1240,6 +1254,95 @@
               return `<tr><td>${link}</td><td>${esc(engineer)}</td><td>${esc(issue.created || '-')}</td><td>${esc(issue.title || '-')}</td><td class="avatar-reason-notes">${esc(note)}</td><td><button class="avatar-reason-button has-reason" type="button" data-action="select-non-use-reason" data-engineer="${esc(engineer)}" data-ips="${esc(ips)}">Edit reason</button></td></tr>`;
             }).join('') : '<tr><td colspan="6" class="avatar-empty">No cases are waiting on debug data for this period.</td></tr>';
           }
+          function renderAvatarUsefulnessStatsTable(period) {
+            const options = Array.isArray(currentAvatarUsage?.result_feedback_options) && currentAvatarUsage.result_feedback_options.length
+              ? currentAvatarUsage.result_feedback_options
+              : [
+                  { code: 'useful', label: 'Useful — identified root cause or saved significant triage time' },
+                  { code: 'partial', label: 'Partially useful — right direction, but needed manual deep-dive' },
+                  { code: 'not_useful', label: 'Not useful — wrong conclusion, missed key evidence, or unhelpful' },
+                ];
+            const statsByCode = new Map(options.map(opt => [opt.code, { code: opt.code, label: opt.label, cases: new Set(), engineers: new Set(), notes: [] }]));
+            const avatarCases = new Set();
+            const avatarEngineers = new Set();
+            const ratedCases = new Set();
+            const ratedEngineers = new Set();
+            (period.engineers || []).forEach(eng => {
+              const engName = String(eng.engineer || '');
+              (eng.issues || []).forEach(issue => {
+                const ips = String(issue.ips_case_number || '');
+                if (!ips || !issue.used_avatar) return;
+                avatarCases.add(ips);
+                if (engName) avatarEngineers.add(engName);
+                const fb = issue.result_feedback;
+                if (!fb?.feedback_code) return;
+                if (!statsByCode.has(fb.feedback_code)) {
+                  statsByCode.set(fb.feedback_code, { code: fb.feedback_code, label: fb.feedback_label || fb.feedback_code, cases: new Set(), engineers: new Set(), notes: [] });
+                }
+                const bucket = statsByCode.get(fb.feedback_code);
+                const isNewCase = !bucket.cases.has(ips);
+                bucket.cases.add(ips);
+                if (engName) { bucket.engineers.add(engName); ratedEngineers.add(engName); }
+                ratedCases.add(ips);
+                const skill = String(fb.skill_area || '').trim();
+                const reason = String(fb.failure_reason_label || '').trim();
+                const note = String(fb.note || '').trim();
+                const summary = [skill ? `[${skill}]` : '', reason, note].filter(Boolean).join(' — ');
+                if (isNewCase && summary) bucket.notes.push(`IPS ${ips}: ${summary}`);
+              });
+            });
+            const totalAvatar = Math.max(Number(period.avatar_issues || 0), avatarCases.size);
+            const totalRated = ratedCases.size;
+            const totalUnrated = Math.max(0, totalAvatar - totalRated);
+            const pct = (part, whole) => whole > 0 ? `${(part * 100 / whole).toFixed(1)}%` : '0.0%';
+            const usefulCount = statsByCode.get('useful')?.cases.size || 0;
+            const partialCount = statsByCode.get('partial')?.cases.size || 0;
+            const notUsefulCount = statsByCode.get('not_useful')?.cases.size || 0;
+            document.querySelector('#avatar-usefulness-stats-caption').textContent = totalAvatar
+              ? `${usefulCount.toLocaleString()} useful · ${partialCount.toLocaleString()} partial · ${notUsefulCount.toLocaleString()} not useful · ${totalUnrated.toLocaleString()} unrated (${totalRated.toLocaleString()} of ${totalAvatar.toLocaleString()} AVATAR IPS rated, ${pct(totalRated, totalAvatar)})`
+              : 'No AVATAR-used IPS cases in this period';
+            const rows = [...statsByCode.values()];
+            document.querySelector('#avatar-usefulness-stats-body').innerHTML = rows.length ? rows.map(row => {
+              const count = row.cases.size;
+              const notesPreview = row.notes.length
+                ? row.notes.slice(0, 2).map(text => esc(text)).join('<br>') + (row.notes.length > 2 ? `<br>+${row.notes.length - 2} more` : '')
+                : '—';
+              return `<tr class="${count === 0 ? 'is-zero' : ''}"><td>${esc(row.label)}</td><td class="num">${count.toLocaleString()}</td><td class="num">${totalRated ? pct(count, totalRated) : '—'}</td><td class="num">${totalAvatar ? pct(count, totalAvatar) : '—'}</td><td class="num">${row.engineers.size.toLocaleString()}</td><td class="avatar-reason-notes">${notesPreview}</td></tr>`;
+            }).join('') : '<tr><td colspan="6" class="avatar-empty">No rating options available.</td></tr>';
+            document.querySelector('#avatar-usefulness-stats-foot').innerHTML = `<tr><td>Total rated</td><td class="num">${totalRated.toLocaleString()}</td><td class="num">${totalRated ? '100.0%' : '—'}</td><td class="num">${totalAvatar ? pct(totalRated, totalAvatar) : '—'}</td><td class="num">${ratedEngineers.size.toLocaleString()}</td><td></td></tr><tr class="unexplained-row"><td>Not yet rated</td><td class="num">${totalUnrated.toLocaleString()}</td><td class="num">—</td><td class="num">${totalAvatar ? pct(totalUnrated, totalAvatar) : '—'}</td><td class="num">—</td><td></td></tr><tr><td>Total AVATAR IPS</td><td class="num">${totalAvatar.toLocaleString()}</td><td class="num">—</td><td class="num">${totalAvatar ? '100.0%' : '—'}</td><td class="num">${avatarEngineers.size.toLocaleString()}</td><td></td></tr>`;
+          }
+          function renderAvatarResultFeedbackTable(period) {
+            const seen = new Set();
+            const items = [];
+            (period.engineers || []).forEach(eng => {
+              const engineer = String(eng.engineer || '');
+              (eng.issues || []).forEach(issue => {
+                const ips = String(issue.ips_case_number || '');
+                if (!ips || !issue.used_avatar || seen.has(ips)) return;
+                const code = issue.result_feedback?.feedback_code || '';
+                if (code !== 'partial' && code !== 'not_useful') return;
+                seen.add(ips);
+                items.push({ engineer, issue });
+              });
+            });
+            items.sort((a, b) => String(b.issue.result_feedback?.updated_at || b.issue.created || '').localeCompare(String(a.issue.result_feedback?.updated_at || a.issue.created || '')) || a.engineer.localeCompare(b.engineer));
+            document.querySelector('#avatar-result-feedback-caption').textContent = items.length
+              ? `${items.length.toLocaleString()} case${items.length === 1 ? '' : 's'} flagged for AVATAR skill improvement in this period`
+              : 'No AVATAR results rated partially useful or not useful in this period';
+            document.querySelector('#avatar-result-feedback-body').innerHTML = items.length ? items.map(({ engineer, issue }) => {
+              const ips = String(issue.ips_case_number || '');
+              const link = /^https:\/\/[^/]+/i.test(String(issue.url || ''))
+                ? `<a href="${esc(issue.url)}" target="_blank" rel="noopener noreferrer">IPS ${esc(ips)}</a>`
+                : `<strong>IPS ${esc(ips)}</strong>`;
+              const fb = issue.result_feedback || {};
+              const isPartial = fb.feedback_code === 'partial';
+              const outcomeBadge = `<span class="avatar-usage-badge${isPartial ? ' partial' : ' not-ideal'}">${isPartial ? 'Partially useful' : 'Not useful'}</span>`;
+              const skillArea = String(fb.skill_area || '').trim() || '—';
+              const failureReason = String(fb.failure_reason_label || '').trim() || '—';
+              const note = String(fb.note || '').trim() || '—';
+              return `<tr><td>${link}<div class="avatar-reason-notes">${esc(issue.created || '')}</div></td><td>${esc(engineer)}</td><td>${outcomeBadge}</td><td>${esc(skillArea)}</td><td>${esc(failureReason)}</td><td class="avatar-reason-notes">${esc(note)}</td><td><button class="avatar-reason-button ${isPartial ? 'has-partial' : 'has-feedback'}" type="button" data-action="select-result-feedback" data-engineer="${esc(engineer)}" data-ips="${esc(ips)}">Edit rating</button></td></tr>`;
+            }).join('') : '<tr><td colspan="7" class="avatar-empty">No AVATAR results have been rated partially useful or not useful for this period.</td></tr>';
+          }
           function renderAvatarUsage() {
             if (!currentAvatarUsage) return;
             const period = currentAvatarUsage.periods?.[currentAvatarPeriod] || {};
@@ -1265,6 +1368,17 @@
             document.querySelector('#avatar-adoption-rate').textContent = `${Number(period.adoption_rate || 0).toFixed(1)}%`;
             document.querySelector('#avatar-covered-cases').textContent = `${Number(period.avatar_issues || 0).toLocaleString()} / ${Number(period.total_issues || 0).toLocaleString()}`;
             document.querySelector('#avatar-covered-detail').textContent = `${Number(period.manual_issues || 0).toLocaleString()} cases without AVATAR`;
+            const usefulIssuesCount = Number(period.useful_result_issues || 0);
+            const partialIssuesCount = Number(period.partial_result_issues || 0);
+            const notUsefulIssuesCount = Number(period.not_useful_result_issues || 0);
+            const ratedIssuesCount = Number(period.rated_result_issues ?? (usefulIssuesCount + partialIssuesCount + notUsefulIssuesCount));
+            const unratedIssuesCount = Number(period.unrated_result_issues ?? Math.max(0, Number(period.avatar_issues || 0) - ratedIssuesCount));
+            document.querySelector('#avatar-useful-rate').textContent = ratedIssuesCount
+              ? `${Number(period.useful_result_rate ?? (usefulIssuesCount * 100 / ratedIssuesCount)).toFixed(1)}%`
+              : '—';
+            document.querySelector('#avatar-useful-detail').textContent = ratedIssuesCount
+              ? `${usefulIssuesCount.toLocaleString()} useful · ${partialIssuesCount.toLocaleString()} partial · ${notUsefulIssuesCount.toLocaleString()} not useful · ${unratedIssuesCount.toLocaleString()} unrated`
+              : `0 rated · ${unratedIssuesCount.toLocaleString()} AVATAR IPS unrated`;
             document.querySelector('#avatar-use-count').textContent = Number(period.uses || 0).toLocaleString();
             document.querySelector('#avatar-mode-detail').textContent = `${Number(period.analyses || 0).toLocaleString()} analyses · ${Number(period.chats || 0).toLocaleString()} chats`;
             document.querySelector('#avatar-active-users').textContent = Number(period.active_users || 0).toLocaleString();
@@ -1289,25 +1403,39 @@
                   : `<strong>IPS ${esc(ips)}</strong>`;
                 const used = Boolean(issue.used_avatar);
                 const savedReason = !used && issue.non_use_reason && issue.non_use_reason.reason_label ? issue.non_use_reason : null;
+                const savedFeedback = used && issue.result_feedback && issue.result_feedback.feedback_label ? issue.result_feedback : null;
+                const feedbackCode = savedFeedback?.feedback_code || '';
+                const isUsefulFeedback = feedbackCode === 'useful';
+                const isPartialFeedback = feedbackCode === 'partial';
                 const reasonCode = savedReason?.reason_code || '';
-                const badgeClass = used ? '' : reasonCode === 'insufficient_debug_data' ? ' waiting-logs' : reasonCode === 'non_technical_or_admin' ? ' not-eligible' : ' not-used';
-                const badgeText = used ? 'Used AVATAR' : reasonCode === 'insufficient_debug_data' ? 'Waiting on logs' : reasonCode === 'non_technical_or_admin' ? 'Not eligible' : 'Not used';
-                const reasonButton = !used
-                  ? `<button class="avatar-reason-button${savedReason ? ' has-reason' : ''}" type="button" data-action="select-non-use-reason" data-engineer="${esc(engineer)}" data-ips="${esc(ips)}" aria-label="${savedReason ? 'Edit' : 'Select'} reason AVATAR was not used for IPS ${esc(ips)}">${savedReason ? 'Edit reason' : 'Why not used?'}</button>`
-                  : '';
+                const badgeClass = used ? (isUsefulFeedback ? ' useful' : isPartialFeedback ? ' partial' : savedFeedback ? ' not-ideal' : '') : reasonCode === 'insufficient_debug_data' ? ' waiting-logs' : reasonCode === 'non_technical_or_admin' ? ' not-eligible' : ' not-used';
+                const badgeText = used ? (isUsefulFeedback ? 'Used · Useful' : isPartialFeedback ? 'Used · Partial' : savedFeedback ? 'Used · Not useful' : 'Used AVATAR') : reasonCode === 'insufficient_debug_data' ? 'Waiting on logs' : reasonCode === 'non_technical_or_admin' ? 'Not eligible' : 'Not used';
+                const actionButton = used
+                  ? `${!savedFeedback ? `<button class="avatar-reason-button has-useful" type="button" data-action="quick-result-useful" data-engineer="${esc(engineer)}" data-ips="${esc(ips)}" aria-label="Mark AVATAR analysis as useful for IPS ${esc(ips)}">Useful</button>` : ''}<button class="avatar-reason-button${isUsefulFeedback ? ' has-useful' : isPartialFeedback ? ' has-partial' : savedFeedback ? ' has-feedback' : ''}" type="button" data-action="select-result-feedback" data-engineer="${esc(engineer)}" data-ips="${esc(ips)}" aria-label="${savedFeedback ? 'Edit' : 'Rate'} AVATAR analysis usefulness for IPS ${esc(ips)}">${savedFeedback ? 'Edit rating' : 'Rate result'}</button>`
+                  : `<button class="avatar-reason-button${savedReason ? ' has-reason' : ''}" type="button" data-action="select-non-use-reason" data-engineer="${esc(engineer)}" data-ips="${esc(ips)}" aria-label="${savedReason ? 'Edit' : 'Select'} reason AVATAR was not used for IPS ${esc(ips)}">${savedReason ? 'Edit reason' : 'Why not used?'}</button>`;
                 const savedReasonMarkup = savedReason
                   ? `<div class="avatar-saved-reason"><strong>Reason:</strong> ${esc(savedReason.reason_label)}${savedReason.note ? ` — ${esc(savedReason.note)}` : ''}</div>`
                   : '';
-                return `<li class="avatar-engineer-issue"><div class="avatar-engineer-issue-head">${issueLink}<span class="avatar-issue-actions">${reasonButton}<span class="avatar-usage-badge${badgeClass}">${badgeText}</span></span></div><div class="avatar-engineer-issue-title">${esc(issue.title || `Created ${issue.created || '-'}`)}</div>${savedReasonMarkup}</li>`;
+                const savedFeedbackMarkup = savedFeedback
+                  ? `<div class="avatar-saved-feedback${isUsefulFeedback ? ' useful' : isPartialFeedback ? ' partial' : ''}"><strong>${esc(isUsefulFeedback ? 'Useful' : isPartialFeedback ? 'Partially useful' : 'Not useful')}</strong>${savedFeedback.failure_reason_label ? ` · ${esc(savedFeedback.failure_reason_label)}` : ''}${savedFeedback.skill_area ? ` · <strong>Skill:</strong> ${esc(savedFeedback.skill_area)}` : ''}${savedFeedback.note ? ` — ${esc(savedFeedback.note)}` : ''}</div>`
+                  : '';
+                return `<li class="avatar-engineer-issue"><div class="avatar-engineer-issue-head">${issueLink}<span class="avatar-issue-actions">${actionButton}<span class="avatar-usage-badge${badgeClass}">${badgeText}</span></span></div><div class="avatar-engineer-issue-title">${esc(issue.title || `Created ${issue.created || '-'}`)}</div>${savedReasonMarkup}${savedFeedbackMarkup}</li>`;
               }).join('');
               const usedIssueCount = detailItems.filter(issue => Boolean(issue.used_avatar)).length;
+              const usefulIssueCount = detailItems.filter(issue => Boolean(issue.used_avatar) && issue.result_feedback?.feedback_code === 'useful').length;
+              const partialIssueCount = detailItems.filter(issue => Boolean(issue.used_avatar) && issue.result_feedback?.feedback_code === 'partial').length;
+              const notUsefulIssueCount = detailItems.filter(issue => Boolean(issue.used_avatar) && issue.result_feedback?.feedback_code === 'not_useful').length;
+              const unratedIssueCount = Math.max(0, usedIssueCount - usefulIssueCount - partialIssueCount - notUsefulIssueCount);
+              const usefulnessSummary = usedIssueCount && (usefulIssueCount || partialIssueCount || notUsefulIssueCount)
+                ? ` (${usefulIssueCount} useful · ${partialIssueCount} partial · ${notUsefulIssueCount} not useful · ${unratedIssueCount} unrated)`
+                : '';
               const engIneligible = Number(row.ineligible_issues || 0);
               const engEligibleRate = Number(row.eligible_adoption_rate ?? row.adoption_rate ?? 0);
               const engEligibleCount = Number(row.eligible_issues ?? row.total_issues ?? 0);
               const engValueSuffix = engIneligible
                 ? `${Number(row.avatar_issues || 0)}/${Number(row.total_issues || 0)} · Elig ${engEligibleRate.toFixed(1)}%`
                 : `${Number(row.avatar_issues || 0)}/${Number(row.total_issues || 0)}`;
-              const detail = expanded ? `<div class="avatar-engineer-issues"><p class="avatar-engineer-issues-summary">${detailItems.length} tracked IPS issues · ${usedIssueCount} used AVATAR · ${detailItems.length - usedIssueCount} not used${engIneligible ? ` (${engIneligible} excluded from eligible: ${usedIssueCount}/${engEligibleCount} = ${engEligibleRate.toFixed(1)}%)` : ''}</p><ul class="avatar-engineer-issues-list">${details || '<li class="avatar-engineer-issue">No IPS details available.</li>'}</ul></div>` : '';
+              const detail = expanded ? `<div class="avatar-engineer-issues"><p class="avatar-engineer-issues-summary">${detailItems.length} tracked IPS issues · ${usedIssueCount} used AVATAR${usefulnessSummary} · ${detailItems.length - usedIssueCount} not used${engIneligible ? ` (${engIneligible} excluded from eligible: ${usedIssueCount}/${engEligibleCount} = ${engEligibleRate.toFixed(1)}%)` : ''}</p><ul class="avatar-engineer-issues-list">${details || '<li class="avatar-engineer-issue">No IPS details available.</li>'}</ul></div>` : '';
               return `<div class="avatar-engineer-row"><span class="avatar-engineer-name"><button class="avatar-engineer-name-button" type="button" data-avatar-engineer="${esc(engineer)}" aria-expanded="${expanded}">${engineerIdentityHtml(engineer)}</button></span><div class="avatar-adoption-track" style="width:${barWidth}%" title="${Number(row.avatar_issues || 0)} of ${Number(row.total_issues || 0)} cases used AVATAR${engIneligible ? ` (${engEligibleRate.toFixed(1)}% of ${engEligibleCount} eligible)` : ''}"><div class="avatar-adoption-used" style="width:${usedWidth}%"></div></div><span class="avatar-engineer-value"><strong>${Number(row.adoption_rate || 0).toFixed(1)}%</strong>${engValueSuffix}</span>${detail}</div>`;
             }).join('') : '<div class="avatar-empty">No engineers have IPS cases matching this filter and period.</div>';
 
@@ -1325,6 +1453,8 @@
             renderAvatarBreakdown(period.non_use_reasons, '#avatar-non-use-reasons');
             renderAvatarNonUseStatsTable(period);
             renderAvatarWaitingLogsQueue(period);
+            renderAvatarUsefulnessStatsTable(period);
+            renderAvatarResultFeedbackTable(period);
 
             const trend = Array.isArray(currentAvatarUsage.trend) ? currentAvatarUsage.trend : [];
             const maximumUses = Math.max(...trend.map(item => Number(item.uses || 0)), 1);
@@ -1439,6 +1569,185 @@
               clearButton.disabled = false;
             }
           }
+          let activeAvatarResultFeedbackTarget = null;
+          function syncAvatarResultFeedbackFormState() {
+            const feedbackCode = document.querySelector('#avatar-result-feedback-select').value;
+            const needsImprovement = feedbackCode === 'partial' || feedbackCode === 'not_useful';
+            const reasonWrap = document.querySelector('#avatar-result-feedback-reason-wrap');
+            const reasonSelect = document.querySelector('#avatar-result-feedback-reason');
+            const noteLabel = document.querySelector('#avatar-result-feedback-note-label');
+            const noteInput = document.querySelector('#avatar-result-feedback-note');
+            reasonWrap.hidden = !needsImprovement;
+            reasonSelect.required = needsImprovement;
+            if (!needsImprovement) reasonSelect.value = '';
+            noteLabel.textContent = needsImprovement
+              ? 'What was the actual root cause or what did AVATAR miss? (optional)'
+              : 'Notes (optional)';
+            noteInput.placeholder = needsImprovement
+              ? 'What was the actual root cause or what did AVATAR miss? This helps improve skill.md...'
+              : 'Optional note about what helped...';
+          }
+          function openAvatarResultFeedbackModal(engineer, ipsCaseNumber) {
+            if (!currentAvatarUsage) return;
+            const period = currentAvatarUsage.periods?.[currentAvatarPeriod] || {};
+            const engineerRow = (period.engineers || []).find(row => String(row.engineer || '') === engineer);
+            const issue = (engineerRow?.issues || []).find(item => String(item.ips_case_number || '') === ipsCaseNumber);
+            if (!issue) return;
+            activeAvatarResultFeedbackTarget = {
+              ips_case_number: ipsCaseNumber,
+              engineer,
+              issue_created: String(issue.created || ''),
+              issue_title: String(issue.title || ''),
+              issue_url: String(issue.url || ''),
+              technology: String(issue.avatar_technology || issue.result_feedback?.technology || ''),
+              use_kind: String(issue.avatar_use_kind || issue.result_feedback?.use_kind || ''),
+            };
+            const options = Array.isArray(currentAvatarUsage.result_feedback_options) && currentAvatarUsage.result_feedback_options.length
+              ? currentAvatarUsage.result_feedback_options
+              : [
+                  { code: 'useful', label: 'Useful — identified root cause or saved significant triage time' },
+                  { code: 'partial', label: 'Partially useful — right direction, but needed manual deep-dive' },
+                  { code: 'not_useful', label: 'Not useful — wrong conclusion, missed key evidence, or unhelpful' },
+                ];
+            const select = document.querySelector('#avatar-result-feedback-select');
+            select.innerHTML = '<option value="">Select how useful AVATAR was...</option>' + options.map(opt => `<option value="${esc(opt.code)}">${esc(opt.label)}</option>`).join('');
+            const reasonOptions = Array.isArray(currentAvatarUsage.result_failure_reason_options) ? currentAvatarUsage.result_failure_reason_options : [];
+            const reasonSelect = document.querySelector('#avatar-result-feedback-reason');
+            reasonSelect.innerHTML = '<option value="">Select what went wrong...</option>' + reasonOptions.map(opt => `<option value="${esc(opt.code)}">${esc(opt.label)}</option>`).join('');
+            const skillOptions = Array.isArray(currentAvatarUsage.avatar_skill_options) ? currentAvatarUsage.avatar_skill_options : [];
+            const existing = issue.result_feedback || null;
+            const existingSkill = String(existing?.skill_area || '').trim();
+            const skillSelect = document.querySelector('#avatar-result-feedback-skill');
+            const skillChoices = existingSkill && !skillOptions.includes(existingSkill) ? [existingSkill, ...skillOptions] : skillOptions;
+            skillSelect.innerHTML = '<option value="">Select related skill (optional)...</option>' + skillChoices.map(skill => `<option value="${esc(skill)}">${esc(skill)}</option>`).join('');
+            select.value = existing?.feedback_code || '';
+            reasonSelect.value = existing?.failure_reason_code || '';
+            skillSelect.value = existingSkill;
+            document.querySelector('#avatar-result-feedback-note').value = existing?.note || '';
+            document.querySelector('#clear-avatar-result-feedback').hidden = !existing;
+            const metaExtras = [activeAvatarResultFeedbackTarget.technology, activeAvatarResultFeedbackTarget.use_kind].filter(Boolean).join(' / ');
+            document.querySelector('#avatar-result-feedback-issue-meta').textContent = `IPS ${ipsCaseNumber} · ${engineer}${issue.created ? ` · Created ${issue.created}` : ''}${metaExtras ? ` · ${metaExtras}` : ''}${issue.title ? ` — ${issue.title}` : ''}`;
+            syncAvatarResultFeedbackFormState();
+            document.querySelector('#avatar-result-feedback-modal').showModal();
+            select.focus();
+          }
+          function applyAvatarResultFeedbackLocally(ipsCaseNumber, entry) {
+            Object.values(currentAvatarUsage.periods || {}).forEach(period => {
+              const periodUsefulCases = new Set();
+              const periodPartialCases = new Set();
+              const periodNotUsefulCases = new Set();
+              (period.engineers || []).forEach(eng => {
+                let engUseful = 0;
+                let engPartial = 0;
+                let engNotUseful = 0;
+                (eng.issues || []).forEach(issue => {
+                  const key = String(issue.ips_case_number || '');
+                  if (key === ipsCaseNumber && issue.used_avatar) {
+                    issue.result_feedback = entry || null;
+                  }
+                  const code = issue.used_avatar ? issue.result_feedback?.feedback_code : '';
+                  if (code === 'useful') {
+                    engUseful += 1;
+                    if (key) periodUsefulCases.add(key);
+                  } else if (code === 'partial') {
+                    engPartial += 1;
+                    if (key) periodPartialCases.add(key);
+                  } else if (code === 'not_useful') {
+                    engNotUseful += 1;
+                    if (key) periodNotUsefulCases.add(key);
+                  }
+                });
+                const engNeedsImprovement = engPartial + engNotUseful;
+                const engRated = engUseful + engNeedsImprovement;
+                const engAvatar = Number(eng.avatar_issues || 0);
+                eng.result_feedback_count = engNeedsImprovement;
+                eng.useful_result_issues = engUseful;
+                eng.partial_result_issues = engPartial;
+                eng.not_useful_result_issues = engNotUseful;
+                eng.not_ideal_result_issues = engNeedsImprovement;
+                eng.rated_result_issues = engRated;
+                eng.unrated_result_issues = Math.max(0, engAvatar - engRated);
+                eng.useful_result_rate = engRated ? Math.round(engUseful * 1000 / engRated) / 10 : 0.0;
+              });
+              const periodNeedsImprovement = periodPartialCases.size + periodNotUsefulCases.size;
+              const periodRated = periodUsefulCases.size + periodNeedsImprovement;
+              const periodAvatar = Number(period.avatar_issues || 0);
+              period.result_feedback_count = periodNeedsImprovement;
+              period.useful_result_issues = periodUsefulCases.size;
+              period.partial_result_issues = periodPartialCases.size;
+              period.not_useful_result_issues = periodNotUsefulCases.size;
+              period.not_ideal_result_issues = periodNeedsImprovement;
+              period.rated_result_issues = periodRated;
+              period.unrated_result_issues = Math.max(0, periodAvatar - periodRated);
+              period.useful_result_rate = periodRated ? Math.round(periodUsefulCases.size * 1000 / periodRated) / 10 : 0.0;
+            });
+          }
+          async function submitAvatarResultFeedback(feedbackCode, failureReasonCode, skillArea, note) {
+            if (!activeAvatarResultFeedbackTarget) return;
+            const saveButton = document.querySelector('#save-avatar-result-feedback');
+            const clearButton = document.querySelector('#clear-avatar-result-feedback');
+            saveButton.disabled = true;
+            clearButton.disabled = true;
+            try {
+              const response = await fetch(`${API_BASE}/api/avatar-result-feedback`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  ...activeAvatarResultFeedbackTarget,
+                  feedback_code: feedbackCode,
+                  failure_reason_code: failureReasonCode,
+                  skill_area: skillArea,
+                  note,
+                }),
+              });
+              const result = await response.json();
+              if (!response.ok) throw new Error(result.message || `HTTP ${response.status}`);
+              applyAvatarResultFeedbackLocally(activeAvatarResultFeedbackTarget.ips_case_number, result.entry || null);
+              document.querySelector('#avatar-result-feedback-modal').close();
+              renderAvatarUsage();
+              showToast(result.entry ? `Saved AVATAR feedback for IPS ${activeAvatarResultFeedbackTarget.ips_case_number} (${result.file}).` : `Cleared AVATAR feedback for IPS ${activeAvatarResultFeedbackTarget.ips_case_number}.`);
+            } catch (error) {
+              showToast(`Unable to save feedback: ${error.message}`);
+            } finally {
+              saveButton.disabled = false;
+              clearButton.disabled = false;
+            }
+          }
+          async function quickMarkAvatarResultUseful(engineer, ipsCaseNumber, button) {
+            if (!currentAvatarUsage) return;
+            const period = currentAvatarUsage.periods?.[currentAvatarPeriod] || {};
+            const engineerRow = (period.engineers || []).find(row => String(row.engineer || '') === engineer);
+            const issue = (engineerRow?.issues || []).find(item => String(item.ips_case_number || '') === ipsCaseNumber);
+            if (!issue) return;
+            if (button) button.disabled = true;
+            try {
+              const response = await fetch(`${API_BASE}/api/avatar-result-feedback`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  ips_case_number: ipsCaseNumber,
+                  engineer,
+                  issue_created: String(issue.created || ''),
+                  issue_title: String(issue.title || ''),
+                  issue_url: String(issue.url || ''),
+                  technology: String(issue.avatar_technology || ''),
+                  use_kind: String(issue.avatar_use_kind || ''),
+                  feedback_code: 'useful',
+                  failure_reason_code: '',
+                  skill_area: '',
+                  note: '',
+                }),
+              });
+              const result = await response.json();
+              if (!response.ok) throw new Error(result.message || `HTTP ${response.status}`);
+              applyAvatarResultFeedbackLocally(ipsCaseNumber, result.entry || null);
+              renderAvatarUsage();
+              showToast(`Marked IPS ${ipsCaseNumber} as useful (${result.file}).`);
+            } catch (error) {
+              if (button) button.disabled = false;
+              showToast(`Unable to save rating: ${error.message}`);
+            }
+          }
           async function loadAvatarUsage() {
             if (avatarUsageLoading || currentAvatarUsage) return;
             avatarUsageLoading = true;
@@ -1498,7 +1807,7 @@
           }
     async function updateIssueCategory(button) {
       const cell = button.closest('.issue-category');
-      const issueKey = button.dataset.case || button.dataset.jira;
+      const issueKey = button.dataset.case || button.dataset.jira || button.dataset.hsd;
       const select = cell?.querySelector(`select[data-category-key="${CSS.escape(issueKey)}"]`);
       if (!select?.value) { showToast('Choose the correct category first.'); return; }
       button.disabled = true;
@@ -1510,6 +1819,7 @@
           body: JSON.stringify({
             ips_case_number: button.dataset.case,
             jira_id: button.dataset.jira,
+            hsd_id: button.dataset.hsd,
             human_category: select.value,
             reviewer: button.dataset.engineer,
           }),
@@ -1577,10 +1887,18 @@
       modal.showModal(); body.innerHTML = '<p class="modal-note">Loading calculation...</p>';
       try {
         const weights = await getLoadingWeights(); const categoryWeights = weights.category_weights || {}; const technologyWeights = weights.category_technology_weights || {}; const defaultWeight = Number(weights.default_weight ?? 1);
-        const activeHsd = Number(row.active_hsd ?? Math.max(0, Number(row.uhsd || 0) - Number(row.stale_hsd || 0))); const items = [{ label: 'Active HSD', count: activeHsd, weight: 1, subtotal: activeHsd }];
-        Object.entries(row.technology_counts || {}).sort(([left], [right]) => left.localeCompare(right)).forEach(([name, rawCount]) => { const [category] = name.split('|'); const count = Number(rawCount || 0); const weight = Number(technologyWeights[name] ?? categoryWeights[category] ?? defaultWeight); items.push({ label: name, count, weight, subtotal: count * weight }); });
+        const activeUips = Number(row.active_uips ?? Math.max(0, Number(row.uips || 0) - Number(row.stale_ips || 0) - Number(row.close_pending || 0)));
+        const activeHsd = Number(row.active_hsd ?? Math.max(0, Number(row.uhsd || 0) - Number(row.stale_hsd || 0)));
+        const techEntries = Object.entries(row.technology_counts || {}).sort(([left], [right]) => left.localeCompare(right));
+        const techCountTotal = techEntries.reduce((sum, [, rawCount]) => sum + Number(rawCount || 0), 0);
+        const legacyUncategorizedHsd = activeHsd > 0 && techCountTotal + activeHsd === activeUips + activeHsd + Number(row.jira || 0);
+        const items = legacyUncategorizedHsd ? [{ label: 'Active HSD', count: activeHsd, weight: 1, subtotal: activeHsd }] : [];
+        techEntries.forEach(([name, rawCount]) => { const [category] = name.split('|'); const count = Number(rawCount || 0); const weight = Number(technologyWeights[name] ?? categoryWeights[category] ?? defaultWeight); items.push({ label: name, count, weight, subtotal: count * weight }); });
         const calculatedTotal = items.reduce((sum, item) => sum + item.subtotal, 0); const displayedTotal = Number(row.weighted_loading_value ?? row.weighted_loading ?? calculatedTotal);
-        body.innerHTML = `<p class="calculation-formula">Weighted loading = Active HSD + sum of each active IPS/Jira category count &times; its weight.</p><table class="weight-table calculation-table"><thead><tr><th>Component</th><th>Count</th><th>Weight</th><th>Subtotal</th></tr></thead><tbody>${items.map(item => `<tr><td>${esc(item.label)}</td><td>${weightNumber(item.count)}</td><td>${weightNumber(item.weight)}</td><td>${weightNumber(item.subtotal)}</td></tr>`).join('')}</tbody></table><div class="calculation-total"><strong>Total weighted loading</strong><strong>${money(displayedTotal)}</strong></div>${Math.abs(calculatedTotal - displayedTotal) > 0.01 ? `<p class="modal-note error">Current detail totals ${money(calculatedTotal)}; the saved snapshot displays ${money(displayedTotal)}.</p>` : ''}`;
+        const formulaText = legacyUncategorizedHsd
+          ? 'Weighted loading = Active HSD + sum of each active IPS/Jira category count &times; its weight.'
+          : 'Weighted loading = sum of each active IPS/HSD/Jira category count &times; its weight.';
+        body.innerHTML = `<p class="calculation-formula">${formulaText}</p><table class="weight-table calculation-table"><thead><tr><th>Component</th><th>Count</th><th>Weight</th><th>Subtotal</th></tr></thead><tbody>${items.map(item => `<tr><td>${esc(item.label)}</td><td>${weightNumber(item.count)}</td><td>${weightNumber(item.weight)}</td><td>${weightNumber(item.subtotal)}</td></tr>`).join('')}</tbody></table><div class="calculation-total"><strong>Total weighted loading</strong><strong>${money(displayedTotal)}</strong></div>${Math.abs(calculatedTotal - displayedTotal) > 0.01 ? `<p class="modal-note error">Current detail totals ${money(calculatedTotal)}; the saved snapshot displays ${money(displayedTotal)}.</p>` : ''}`;
       } catch (error) { body.innerHTML = `<p class="modal-note error">Unable to load calculation: ${esc(error.message)}</p>`; }
     }
     const runButton = document.querySelector('#run-batch');
@@ -1589,7 +1907,12 @@
     bookmarkButton.addEventListener('click', () => {
       const currentUrl = window.location.href;
       const title = document.title || 'Team Loading Dashboard';
-      let nativeBookmarkUsed = false;
+      let nativefeedbackButton = event.target.closest('button[data-action="select-result-feedback"]');
+          if (feedbackButton) {
+            openAvatarResultFeedbackModal(feedbackButton.dataset.engineer, feedbackButton.dataset.ips);
+            return;
+          }
+          const BookmarkUsed = false;
       let fallbackMessage = 'Press Ctrl+D (or Cmd+D on Mac) to bookmark this page.';
 
       if (window.sidebar && window.sidebar.addPanel) {
@@ -1632,7 +1955,12 @@
           const button = event.target.closest('button[data-activity-engineer]');
           if (!button) return;
           const engineer = button.dataset.activityEngineer;
-          activityEngineerFilter = activityEngineerFilter === engineer ? '' : engineer;
+          activiquickUsefulButton = event.target.closest('button[data-action="quick-result-useful"]');
+          if (quickUsefulButton) {
+            quickMarkAvatarResultUseful(quickUsefulButton.dataset.engineer, quickUsefulButton.dataset.ips, quickUsefulButton);
+            return;
+          }
+          const tyEngineerFilter = activityEngineerFilter === engineer ? '' : engineer;
           renderActivitySheet();
         });
         document.querySelector('#activity-refresh').addEventListener('click', () => loadActivity(true));
@@ -1665,6 +1993,11 @@
           const reasonButton = event.target.closest('button[data-action="select-non-use-reason"]');
           if (reasonButton) {
             openAvatarReasonModal(reasonButton.dataset.engineer, reasonButton.dataset.ips);
+            return;
+          }
+          const feedbackButton = event.target.closest('button[data-action="select-result-feedback"]');
+          if (feedbackButton) {
+            openAvatarResultFeedbackModal(feedbackButton.dataset.engineer, feedbackButton.dataset.ips);
             return;
           }
           const engineerButton = event.target.closest('button[data-avatar-engineer]');
@@ -1788,6 +2121,30 @@
     document.querySelector('#avatar-waiting-logs-body').addEventListener('click', event => {
       const reasonButton = event.target.closest('button[data-action="select-non-use-reason"]');
       if (reasonButton) openAvatarReasonModal(reasonButton.dataset.engineer, reasonButton.dataset.ips);
+    });
+    document.querySelector('#close-avatar-result-feedback').addEventListener('click', () => document.querySelector('#avatar-result-feedback-modal').close());
+    document.querySelector('#cancel-avatar-result-feedback').addEventListener('click', () => document.querySelector('#avatar-result-feedback-modal').close());
+    document.querySelector('#avatar-result-feedback-select').addEventListener('change', syncAvatarResultFeedbackFormState);
+    document.querySelector('#avatar-result-feedback-form').addEventListener('submit', event => {
+      event.preventDefault();
+      const feedbackCode = document.querySelector('#avatar-result-feedback-select').value;
+      if (!feedbackCode) { showToast('Select how useful AVATAR was first.'); return; }
+      const failureReasonCode = document.querySelector('#avatar-result-feedback-reason').value;
+      if ((feedbackCode === 'partial' || feedbackCode === 'not_useful') && !failureReasonCode) {
+        showToast('Select what went wrong so we can improve AVATAR.');
+        return;
+      }
+      submitAvatarResultFeedback(
+        feedbackCode,
+        failureReasonCode,
+        document.querySelector('#avatar-result-feedback-skill').value,
+        document.querySelector('#avatar-result-feedback-note').value,
+      );
+    });
+    document.querySelector('#clear-avatar-result-feedback').addEventListener('click', () => submitAvatarResultFeedback('', '', '', ''));
+    document.querySelector('#avatar-result-feedback-body').addEventListener('click', event => {
+      const feedbackButton = event.target.closest('button[data-action="select-result-feedback"]');
+      if (feedbackButton) openAvatarResultFeedbackModal(feedbackButton.dataset.engineer, feedbackButton.dataset.ips);
     });
     document.querySelector('#table-body').addEventListener('click', event => {
       const categoryButton = event.target.closest('button[data-action="update-category"]');

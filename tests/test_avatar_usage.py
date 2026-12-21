@@ -9,8 +9,11 @@ from loading_dashboard import (
     _build_avatar_usage_payload,
     _normalize_avatar_case_number,
     _read_avatar_non_use_reasons,
+    _read_avatar_result_feedback,
     _render_avatar_reason_submit_html,
+    _render_avatar_result_feedback_submit_html,
     _save_avatar_non_use_reason,
+    _save_avatar_result_feedback,
 )
 
 
@@ -246,6 +249,255 @@ class AvatarUsageTests(unittest.TestCase):
             self.assertIn("Saved!", page_html)
             self.assertIn("2026-12.json", page_html)
             self.assertIn("No matching skill.md for this domain/issue", page_html)
+
+    def test_result_feedback_persists_by_month_and_attaches_only_to_used_cases(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store_dir = Path(tmp)
+            saved = _save_avatar_result_feedback(
+                {
+                    "ips_case_number": "000101",
+                    "engineer": "Alex Example",
+                    "issue_created": "2026-12-15",
+                    "issue_title": "Wi-Fi 11r roam failure",
+                    "issue_url": "https://intel.lightning.force.com/case/101",
+                    "feedback_code": "not_useful",
+                    "failure_reason_code": "inaccurate_skill",
+                    "skill_area": "Roaming Analysis",
+                    "technology": "wifi",
+                    "use_kind": "analysis",
+                    "note": "Missed FT-EAP key handshake timeout in sniffer log",
+                },
+                store_dir=store_dir,
+            )
+            self.assertEqual(saved["month"], "2026-12")
+            self.assertEqual(saved["file"], "2026-12.json")
+            month_file = store_dir / "2026-12.json"
+            self.assertTrue(month_file.is_file())
+            stored_doc = json.loads(month_file.read_text(encoding="utf-8"))
+            self.assertEqual(stored_doc["feedback"]["101"]["feedback_code"], "not_useful")
+            self.assertEqual(stored_doc["feedback"]["101"]["failure_reason_code"], "inaccurate_skill")
+            self.assertEqual(stored_doc["feedback"]["101"]["skill_area"], "Roaming Analysis")
+            self.assertEqual(stored_doc["feedback"]["101"]["technology"], "wifi")
+            self.assertEqual(stored_doc["feedback"]["101"]["use_kind"], "analysis")
+            self.assertEqual(
+                stored_doc["feedback"]["101"]["note"],
+                "Missed FT-EAP key handshake timeout in sniffer log",
+            )
+
+            _save_avatar_result_feedback(
+                {
+                    "ips_case_number": "000103",
+                    "engineer": "Alex Example",
+                    "issue_created": "2026-12-15",
+                    "issue_title": "Connection flow issue",
+                    "feedback_code": "useful",
+                    "failure_reason_code": "wrong_root_cause",
+                    "skill_area": "Connection Flow",
+                    "note": "Pinpointed EAPOL timeout accurately",
+                },
+                store_dir=store_dir,
+            )
+            _save_avatar_result_feedback(
+                {
+                    "ips_case_number": "000105",
+                    "engineer": "Alex Example",
+                    "issue_created": "2026-12-15",
+                    "issue_title": "BIOS DSM check",
+                    "feedback_code": "partial",
+                    "failure_reason_code": "missed_log_evidence",
+                    "skill_area": "BIOS DSM Configuration",
+                    "note": "Found BIOS table but missed override bit",
+                },
+                store_dir=store_dir,
+            )
+
+            feedback_map = _read_avatar_result_feedback(store_dir=store_dir)
+            self.assertEqual(feedback_map["103"]["failure_reason_code"], "")
+            payload = _build_avatar_usage_payload(
+                issue_rows=[
+                    {"engineer": "Alex Example", "case_number": 101, "issue_day": date(2026, 12, 15)},
+                    {"engineer": "Alex Example", "case_number": 102, "issue_day": date(2026, 12, 15)},
+                    {"engineer": "Alex Example", "case_number": 103, "issue_day": date(2026, 12, 15)},
+                    {"engineer": "Alex Example", "case_number": 104, "issue_day": date(2026, 12, 15)},
+                    {"engineer": "Alex Example", "case_number": 105, "issue_day": date(2026, 12, 15)},
+                ],
+                use_rows=[
+                    {
+                        "day": date(2026, 12, 15),
+                        "user_name": "alex",
+                        "case_nbr": "000101",
+                        "use_kind": "analysis",
+                        "technology": "wifi",
+                        "uses": 1,
+                        "analyses": 1,
+                        "chats": 0,
+                    },
+                    {
+                        "day": date(2026, 12, 15),
+                        "user_name": "alex",
+                        "case_nbr": "000103",
+                        "use_kind": "analysis",
+                        "technology": "bt",
+                        "uses": 1,
+                        "analyses": 1,
+                        "chats": 0,
+                    },
+                    {
+                        "day": date(2026, 12, 15),
+                        "user_name": "alex",
+                        "case_nbr": "000104",
+                        "use_kind": "chat",
+                        "technology": "wifi",
+                        "uses": 1,
+                        "analyses": 0,
+                        "chats": 1,
+                    },
+                    {
+                        "day": date(2026, 12, 15),
+                        "user_name": "alex",
+                        "case_nbr": "000105",
+                        "use_kind": "analysis",
+                        "technology": "wifi",
+                        "uses": 1,
+                        "analyses": 1,
+                        "chats": 0,
+                    },
+                ],
+                feedback_rows=[],
+                as_of=date(2026, 12, 16),
+                result_feedback=feedback_map,
+            )
+            self.assertEqual([opt["code"] for opt in payload["result_feedback_options"]], ["useful", "partial", "not_useful"])
+            self.assertTrue(len(payload["result_failure_reason_options"]) >= 7)
+            self.assertIn("Roaming Analysis", payload["avatar_skill_options"])
+            self.assertIn("GLAI", payload["avatar_skill_options"])
+            self.assertIn("WiFi Sensing Proximity Proxy Init and Status", payload["avatar_skill_options"])
+            week = payload["periods"]["week"]
+            self.assertEqual(week["adoption_rate"], 80.0)
+            self.assertEqual(week["result_feedback_count"], 2)
+            self.assertEqual(week["useful_result_issues"], 1)
+            self.assertEqual(week["partial_result_issues"], 1)
+            self.assertEqual(week["not_useful_result_issues"], 1)
+            self.assertEqual(week["rated_result_issues"], 3)
+            self.assertEqual(week["unrated_result_issues"], 1)
+            self.assertEqual(week["useful_result_rate"], 33.3)
+            alex = week["engineers"][0]
+            self.assertEqual(alex["useful_result_issues"], 1)
+            self.assertEqual(alex["partial_result_issues"], 1)
+            self.assertEqual(alex["not_useful_result_issues"], 1)
+            self.assertEqual(alex["rated_result_issues"], 3)
+            self.assertEqual(alex["unrated_result_issues"], 1)
+            self.assertEqual(alex["useful_result_rate"], 33.3)
+            used_not_useful = next(row for row in alex["issues"] if row["ips_case_number"] == "101")
+            used_useful = next(row for row in alex["issues"] if row["ips_case_number"] == "103")
+            used_partial = next(row for row in alex["issues"] if row["ips_case_number"] == "105")
+            used_unrated = next(row for row in alex["issues"] if row["ips_case_number"] == "104")
+            unused_issue = next(row for row in alex["issues"] if row["ips_case_number"] == "102")
+            self.assertEqual(used_not_useful["avatar_technology"], "wifi")
+            self.assertEqual(used_not_useful["avatar_use_kind"], "analysis")
+            self.assertEqual(used_not_useful["result_feedback"]["feedback_code"], "not_useful")
+            self.assertEqual(used_not_useful["result_feedback"]["failure_reason_code"], "inaccurate_skill")
+            self.assertEqual(used_useful["result_feedback"]["feedback_code"], "useful")
+            self.assertEqual(used_partial["result_feedback"]["feedback_code"], "partial")
+            self.assertIsNone(used_unrated["result_feedback"])
+            self.assertIsNone(unused_issue["result_feedback"])
+
+            with self.assertRaises(ValueError):
+                _save_avatar_result_feedback(
+                    {"ips_case_number": "101", "feedback_code": "invalid_option"},
+                    store_dir=store_dir,
+                )
+            with self.assertRaises(ValueError):
+                _save_avatar_result_feedback(
+                    {"ips_case_number": "101", "feedback_code": "not_useful", "failure_reason_code": "bogus"},
+                    store_dir=store_dir,
+                )
+            with self.assertRaises(ValueError):
+                _save_avatar_result_feedback(
+                    {"ips_case_number": "101", "feedback_code": "partial", "failure_reason_code": ""},
+                    store_dir=store_dir,
+                )
+
+            # Updating/clearing across different month files removes stale copies.
+            _save_avatar_result_feedback(
+                {"ips_case_number": "999", "issue_created": "2026-11-30", "feedback_code": "useful"},
+                store_dir=store_dir,
+            )
+            _save_avatar_result_feedback(
+                {
+                    "ips_case_number": "999",
+                    "issue_created": "2026-12-01",
+                    "feedback_code": "not_useful",
+                    "failure_reason_code": "missing_skill",
+                },
+                store_dir=store_dir,
+            )
+            self.assertEqual(_read_avatar_result_feedback(store_dir=store_dir)["999"]["feedback_code"], "not_useful")
+            self.assertNotIn("999", json.loads((store_dir / "2026-11.json").read_text(encoding="utf-8"))["feedback"])
+            _save_avatar_result_feedback(
+                {"ips_case_number": "999", "issue_created": "2026-11-30", "feedback_code": ""},
+                store_dir=store_dir,
+            )
+            self.assertNotIn("999", _read_avatar_result_feedback(store_dir=store_dir))
+
+            cleared = _save_avatar_result_feedback(
+                {"ips_case_number": "101", "issue_created": "2026-12-15", "feedback_code": ""},
+                store_dir=store_dir,
+            )
+            self.assertIsNone(cleared["entry"])
+            self.assertEqual(sorted(_read_avatar_result_feedback(store_dir=store_dir).keys()), ["103", "105"])
+
+    def test_reminder_includes_unrated_used_avatar_issues_and_renders_submit_page(self):
+        payload = _build_avatar_usage_payload(
+            issue_rows=[
+                {"engineer": "Jackx Lee", "case_number": 101, "issue_day": date(2026, 12, 14), "title": "Unrated used case"},
+                {"engineer": "Jackx Lee", "case_number": 102, "issue_day": date(2026, 12, 15), "title": "Already rated used case"},
+            ],
+            use_rows=[
+                {"day": date(2026, 12, 14), "user_name": "jackleex", "case_nbr": "000101", "use_kind": "analysis", "technology": "wifi", "uses": 1, "analyses": 1, "chats": 0},
+                {"day": date(2026, 12, 15), "user_name": "jackleex", "case_nbr": "000102", "use_kind": "chat", "technology": "bt", "uses": 1, "analyses": 0, "chats": 1},
+            ],
+            feedback_rows=[],
+            as_of=date(2026, 12, 16),
+            result_feedback={"102": {"ips_case_number": "102", "feedback_code": "useful", "feedback_label": "Useful"}},
+        )
+        pending_used = reminder.pending_result_feedback_issues_by_engineer(payload, period="month")
+        self.assertEqual(list(pending_used.keys()), ["Jackx Lee"])
+        self.assertEqual([i["ips_case_number"] for i in pending_used["Jackx Lee"]], ["101"])
+
+        msg = reminder.build_message(
+            "Jackx Lee",
+            [],
+            base_url="https://wireless-ce-dashboard.intel.com",
+            sender="bot@intel.com",
+            recipient="Jackx.lee@intel.com",
+            cc=[],
+            subject="Daily 5 PM Reminder",
+            max_issues=25,
+            period="month",
+            unrated_used_issues=pending_used["Jackx Lee"],
+        )
+        html_body = msg.get_body(("html",)).get_content()
+        self.assertIn("Was AVATAR's analysis useful?", html_body)
+        self.assertIn("https://wireless-ce-dashboard.intel.com/api/avatar-result-feedback-submit?", html_body)
+        self.assertIn("feedback_code=useful", html_body)
+        self.assertIn("feedback_code=partial", html_body)
+        self.assertIn("feedback_code=not_useful", html_body)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store_dir = Path(tmp)
+            saved = _save_avatar_result_feedback(
+                {"ips_case_number": "101", "engineer": "Jackx Lee", "issue_created": "2026-12-14", "feedback_code": "useful"},
+                store_dir=store_dir,
+            )
+            page_html = _render_avatar_result_feedback_submit_html(
+                {"ips_case_number": "101", "engineer": "Jackx Lee", "issue_created": "2026-12-14", "feedback_code": "useful"},
+                saved_result=saved,
+                store_dir=store_dir,
+            )
+            self.assertIn("Saved!", page_html)
+            self.assertIn("2026-12.json", page_html)
+            self.assertIn("Roaming Analysis", page_html)
 
 
 if __name__ == "__main__":
