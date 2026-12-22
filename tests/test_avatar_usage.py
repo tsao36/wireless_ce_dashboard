@@ -483,6 +483,8 @@ class AvatarUsageTests(unittest.TestCase):
         self.assertIn("feedback_code=useful", html_body)
         self.assertIn("feedback_code=partial", html_body)
         self.assertIn("feedback_code=not_useful", html_body)
+        self.assertIn("failure_reason_code=missing_skill", html_body)
+        self.assertIn("failure_reason_code=inaccurate_skill", html_body)
 
         with tempfile.TemporaryDirectory() as tmp:
             store_dir = Path(tmp)
@@ -498,6 +500,15 @@ class AvatarUsageTests(unittest.TestCase):
             self.assertIn("Saved!", page_html)
             self.assertIn("2026-12.json", page_html)
             self.assertIn("Roaming Analysis", page_html)
+
+            # One-click email GET for partial/not_useful can save without requiring failure_reason_code.
+            one_click_partial = _save_avatar_result_feedback(
+                {"ips_case_number": "101", "engineer": "Jackx Lee", "issue_created": "2026-12-14", "feedback_code": "partial"},
+                store_dir=store_dir,
+                require_failure_reason=False,
+            )
+            self.assertEqual(one_click_partial["entry"]["feedback_code"], "partial")
+            self.assertEqual(one_click_partial["entry"]["failure_reason_code"], "")
 
 
 if __name__ == "__main__":

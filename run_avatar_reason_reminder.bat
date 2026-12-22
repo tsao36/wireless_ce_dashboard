@@ -1,7 +1,7 @@
 @echo off
 setlocal
 
-rem Task Scheduler entry point: emails each engineer daily at 5:00 PM with their non-AVATAR IPS issues missing a reason.
+rem Task Scheduler entry point: emails each engineer every 2 days at 5:00 PM with IPS issues missing a non-use reason or AVATAR usefulness rating.
 rem SMTP settings come from .env in this folder.
 rem Extra arguments are passed through, e.g. --dry-run or --to-override you@intel.com
 

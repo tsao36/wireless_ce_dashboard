@@ -1,4 +1,4 @@
-"""Email each engineer their non-AVATAR IPS issues missing a non-use reason, with inline dropdown submission."""
+"""Email each engineer every 2 days with IPS issues missing a non-use reason or AVATAR usefulness rating, with direct 1-click feedback buttons."""
 
 from __future__ import annotations
 
@@ -33,6 +33,15 @@ EMAIL_BUTTON_LABELS = {
     "tool_access_or_slow": "AVATAR slow / unavailable",
     "other": "Other / Add note",
 }
+
+EMAIL_FAILURE_REASON_LABELS = (
+    ("missing_skill", "Missing skill.md"),
+    ("inaccurate_skill", "Inaccurate skill.md"),
+    ("missed_log_evidence", "Missed log evidence"),
+    ("log_parse_failure", "Log parse fail"),
+    ("wrong_root_cause", "Wrong root cause"),
+    ("too_generic", "Too generic"),
+)
 
 
 def pending_non_use_issues_by_engineer(payload: dict, period: str = "month") -> dict[str, list[dict]]:
@@ -135,7 +144,8 @@ def build_message(
     text_lines = [
         f"Hi {engineer},",
         "",
-        f"Daily 5 PM AVATAR reminder: in this {period} you have {' and '.join(summary_parts)}.",
+        f"AVATAR feedback reminder (every 2 days): in this {period} you have {' and '.join(summary_parts)}.",
+        "Click any link below to submit your feedback directly — no need to open the dashboard.",
         f"Dashboard: {dashboard_url}",
         "",
     ]
@@ -237,9 +247,13 @@ def build_message(
     if shown_used:
         used_rows_parts: list[str] = []
         rating_buttons = (
-            ("useful", "Useful (1-click)", "display:inline-block;margin:0 5px 5px 0;padding:4px 10px;border:1px solid #8CCBB9;border-radius:4px;background-color:#D6EEE8;color:#0E5A47;font-size:12px;font-weight:600;text-decoration:none"),
+            ("useful", "Useful", "display:inline-block;margin:0 5px 5px 0;padding:4px 10px;border:1px solid #8CCBB9;border-radius:4px;background-color:#D6EEE8;color:#0E5A47;font-size:12px;font-weight:600;text-decoration:none"),
             ("partial", "Partially useful", "display:inline-block;margin:0 5px 5px 0;padding:4px 10px;border:1px solid #E5C77B;border-radius:4px;background-color:#FBECC9;color:#7A4F01;font-size:12px;font-weight:600;text-decoration:none"),
             ("not_useful", "Not useful", "display:inline-block;margin:0 5px 5px 0;padding:4px 10px;border:1px solid #E4B297;border-radius:4px;background-color:#FDE6CE;color:#9A470A;font-size:12px;font-weight:600;text-decoration:none"),
+        )
+        quick_reason_style = (
+            "display:inline-block;margin:0 4px 4px 0;padding:2px 7px;border:1px solid #D5DCE4;"
+            "border-radius:3px;background-color:#F8FAFC;color:#475467;font-size:11px;font-weight:600;text-decoration:none"
         )
         for issue in shown_used:
             ips = issue["ips_case_number"]
@@ -264,12 +278,17 @@ def build_message(
                 f'<a href="{html.escape(f"{result_submit_url}?{urlencode({**base_params, **dict(feedback_code=code)})}")}" style="{style}">{html.escape(label)}</a>'
                 for code, label, style in rating_buttons
             )
+            quick_reason_html = " ".join(
+                f'<a href="{html.escape(f"{result_submit_url}?{urlencode({**base_params, **dict(feedback_code=dashboard.AVATAR_RESULT_NOT_USEFUL_CODE, failure_reason_code=rcode)})}")}" style="{quick_reason_style}">{html.escape(rlabel)}</a>'
+                for rcode, rlabel in EMAIL_FAILURE_REASON_LABELS
+            )
             used_rows_parts.append(
                 "<tr>"
                 f"<td style='padding:10px 10px 10px 0;border-bottom:1px solid #d8dce4;white-space:nowrap;vertical-align:top'>{case_html}<br><span style='color:#667085;font-size:11px'>{html.escape(created)}</span></td>"
                 f"<td style='padding:10px 12px 10px 0;border-bottom:1px solid #d8dce4;vertical-align:top'>"
                 f"<div style='margin-bottom:8px;font-weight:600'>{html.escape(title or '-')}</div>"
-                f"<div>{btn_html}</div>"
+                f"<div style='margin-bottom:4px'>{btn_html}</div>"
+                f"<div style='color:#667085;font-size:11px'><span style='margin-right:4px'>Not useful — quick reason:</span>{quick_reason_html}</div>"
                 "</td>"
                 "</tr>"
             )
@@ -279,7 +298,7 @@ def build_message(
             "<table style='border-collapse:collapse;width:100%;max-width:920px'>"
             "<thead><tr style='background:#136A58;color:#FAF9F3'>"
             "<th style='text-align:left;padding:8px 10px'>IPS Case</th>"
-            "<th style='text-align:left;padding:8px 10px'>AVATAR-Used Issue &amp; Usefulness Rating</th>"
+            "<th style='text-align:left;padding:8px 10px'>AVATAR-Used Issue &amp; One-Click Rating (click to submit)</th>"
             "</tr></thead>"
             f"<tbody>{''.join(used_rows_parts)}</tbody></table>{more_used_html}"
         )
@@ -287,8 +306,8 @@ def build_message(
     body_html = (
         "<html><body style='font-family:Segoe UI,Arial,sans-serif;font-size:13px;color:#151C27'>"
         f"<p>Hi {html.escape(engineer)},</p>"
-        f"<p>Daily 5:00 PM reminder: in this {html.escape(period)} you have <strong>{html.escape(' and '.join(summary_parts))}</strong>.</p>"
-        "<p>Click any button below an issue to <strong>save it directly</strong> to the AVATAR Usage dashboard (for <em>Partially useful</em> or <em>Not useful</em>, you can pick what went wrong and the related skill).</p>"
+        f"<p>AVATAR feedback reminder (every 2 days): in this {html.escape(period)} you have <strong>{html.escape(' and '.join(summary_parts))}</strong>.</p>"
+        "<p>Click any button below an issue to <strong>save your feedback immediately</strong> — no need to navigate the dashboard website (you can optionally add a skill or note on the confirmation page).</p>"
         f"<p><a href=\"{html.escape(dashboard_url)}\" style='font-weight:700;color:#0873B9'>Open AVATAR Usage Dashboard</a></p>"
         f"{''.join(sections_html)}"
         "<p style='margin-top:16px;color:#4F5D70'>Your feedback helps us improve AVATAR and add missing <code>skill.md</code> coverage. Thank you!</p>"
@@ -361,11 +380,11 @@ def main() -> int:
         if args.subject:
             email_subject = args.subject
         elif non_use_issues and used_unrated_issues:
-            email_subject = "Daily 5 PM AVATAR Reminder: Share non-use reasons and usefulness ratings"
+            email_subject = "AVATAR Feedback Reminder: Share non-use reasons and usefulness ratings"
         elif used_unrated_issues:
-            email_subject = "Daily 5 PM AVATAR Reminder: Rate whether AVATAR analysis was useful"
+            email_subject = "AVATAR Feedback Reminder: Rate whether AVATAR analysis was useful"
         else:
-            email_subject = "Daily 5 PM Reminder: Select why AVATAR was not used on your IPS issues"
+            email_subject = "AVATAR Feedback Reminder: Select why AVATAR was not used on your IPS issues"
         messages.append(build_message(
             engineer,
             non_use_issues,

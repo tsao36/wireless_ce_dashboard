@@ -1136,7 +1136,12 @@ def _read_avatar_result_feedback(store_dir: Path | None = None) -> dict[str, dic
     return records
 
 
-def _save_avatar_result_feedback(payload: dict, store_dir: Path | None = None) -> dict:
+def _save_avatar_result_feedback(
+    payload: dict,
+    store_dir: Path | None = None,
+    *,
+    require_failure_reason: bool = True,
+) -> dict:
     case_number = _normalize_avatar_case_number(payload.get("ips_case_number"))
     if not case_number:
         raise ValueError("A valid IPS case number is required.")
@@ -1146,7 +1151,9 @@ def _save_avatar_result_feedback(payload: dict, store_dir: Path | None = None) -
         raise ValueError("Select a valid feedback option.")
     failure_reason_code = str(payload.get("failure_reason_code") or "").strip()
     if feedback_code in AVATAR_RESULT_NEEDS_IMPROVEMENT_CODES:
-        if not failure_reason_code or failure_reason_code not in AVATAR_RESULT_FAILURE_REASON_MAP:
+        if failure_reason_code and failure_reason_code not in AVATAR_RESULT_FAILURE_REASON_MAP:
+            raise ValueError("Select a valid failure reason.")
+        if require_failure_reason and not failure_reason_code:
             raise ValueError("Select what went wrong so we can improve AVATAR.")
     else:
         failure_reason_code = ""
@@ -4333,16 +4340,11 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
 
         raw_code = str(params.get("feedback_code") or "").strip()
         feedback_code = AVATAR_RESULT_FEEDBACK_LEGACY_ALIASES.get(raw_code, raw_code)
-        failure_reason_code = str(params.get("failure_reason_code") or "").strip()
-        if not feedback_code or (
-            not from_post
-            and feedback_code in AVATAR_RESULT_NEEDS_IMPROVEMENT_CODES
-            and not failure_reason_code
-        ):
+        if not feedback_code:
             self._send_html(_render_avatar_result_feedback_submit_html(params))
             return
         try:
-            saved = _save_avatar_result_feedback(params)
+            saved = _save_avatar_result_feedback(params, require_failure_reason=from_post)
             self._send_html(_render_avatar_result_feedback_submit_html(params, saved_result=saved))
         except ValueError as exc:
             self._send_html(_render_avatar_result_feedback_submit_html(params, error_message=str(exc)), HTTPStatus.BAD_REQUEST)
