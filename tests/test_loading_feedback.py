@@ -9,7 +9,13 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from loading_feedback import create_invitation, invitation_context, save_response
+from loading_feedback import (
+    attach_loading_feedback,
+    create_invitation,
+    invitation_context,
+    load_feedback_summary,
+    save_response,
+)
 
 
 class LoadingFeedbackTests(unittest.TestCase):
@@ -67,6 +73,92 @@ class LoadingFeedbackTests(unittest.TestCase):
                     with self.assertRaises(HTTPError) as private:
                         urlopen(base + "/.loading_feedback/responses/anything.json", timeout=5)
                     self.assertEqual(private.exception.code, 404)
+            finally:
+                server.shutdown()
+                server.server_close()
+                worker.join(timeout=5)
+
+    def test_summary_ranks_top_reasons_deduplicates_and_attaches_to_bugs(self):
+        with TemporaryDirectory() as directory:
+            store = Path(directory)
+            t1 = create_invitation([{
+                "code": "old_active_issue",
+                "owner": "Timdaway Lai",
+                "jira_id": "WIFI-955384",
+                "hsd_id": "22023454699",
+                "title": "WiFi blocking DRIPS",
+                "age_days": 104,
+            }], "2026-12-22T14:00:00", store)
+            t2 = create_invitation([{
+                "code": "old_active_issue",
+                "owner": "Matt Chen",
+                "jira_id": "BT-531161",
+                "title": "Bluetooth lost",
+                "age_days": 75,
+            }], "2026-12-22T14:00:00", store)
+            t3 = create_invitation([{
+                "code": "old_active_issue",
+                "owner": "Frank Lee",
+                "ips_case_number": "1041814",
+                "title": "Enterprise auth issue",
+                "age_days": 40,
+            }], "2026-12-22T14:00:00", store)
+
+            # Submit an earlier response then supersede it for the same issue
+            save_response(t1, "active", "Working on logs", store)
+            save_response(t1, "waiting", "Waiting on MSFT", store)
+            save_response(t2, "waiting", "Waiting on OEM", store)
+            save_response(t3, "blocked", "Need firmware team", store)
+
+            summary = load_feedback_summary(store)
+            self.assertEqual(summary["summary"]["total_responses"], 4)
+            self.assertEqual(summary["summary"]["old_active_responded"], 3)
+            self.assertEqual(summary["summary"]["old_active_invited"], 3)
+            self.assertEqual(summary["summary"]["top_reason"]["reason"], "waiting")
+            self.assertEqual(summary["summary"]["top_reason"]["count"], 2)
+            self.assertAlmostEqual(summary["summary"]["top_reason"]["share_pct"], 66.7)
+            self.assertEqual(summary["old_active_reasons"][0]["reason"], "waiting")
+            self.assertEqual(summary["old_active_reasons"][1]["reason"], "blocked")
+
+            rows = [{
+                "name": "Timdaway Lai",
+                "issue_details": [
+                    {"jira_id": "wifi-955384", "ips_case_number": "", "hsd_id": ""},
+                    {"jira_id": "", "ips_case_number": "1041814", "hsd_id": ""},
+                    {"jira_id": "WIFI-999999", "ips_case_number": "", "hsd_id": ""},
+                ],
+            }]
+            attached = attach_loading_feedback(rows, summary)
+            self.assertNotIn("loading_feedback", rows[0]["issue_details"][0])
+            self.assertEqual(attached[0]["issue_details"][0]["loading_feedback"]["reason"], "waiting")
+            self.assertEqual(attached[0]["issue_details"][0]["loading_feedback"]["comment"], "Waiting on MSFT")
+            self.assertEqual(attached[0]["issue_details"][1]["loading_feedback"]["reason"], "blocked")
+            self.assertNotIn("loading_feedback", attached[0]["issue_details"][2])
+
+    def test_http_summary_endpoint_returns_aggregated_feedback(self):
+        import loading_dashboard
+
+        with TemporaryDirectory() as directory:
+            store = Path(directory)
+            token = create_invitation([{
+                "code": "old_active_issue",
+                "owner": "Timdaway Lai",
+                "jira_id": "WIFI-977186",
+                "title": "6E countries",
+                "age_days": 35,
+            }], "2026-12-22T14:00:00", store)
+            save_response(token, "waiting", "Checking SW change", store)
+            server = ThreadingHTTPServer(("127.0.0.1", 0), loading_dashboard.LoadingDashboardHandler)
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            base = f"http://127.0.0.1:{server.server_port}"
+            try:
+                with patch.object(loading_dashboard, "load_feedback_summary", partial(load_feedback_summary, store_path=store)):
+                    with urlopen(base + "/api/loading-feedback/summary", timeout=5) as response:
+                        payload = json.load(response)
+                    self.assertEqual(payload["summary"]["old_active_responded"], 1)
+                    self.assertEqual(payload["summary"]["top_reason"]["reason"], "waiting")
+                    self.assertIn("WIFI-977186", payload["issue_feedback"]["jira"])
             finally:
                 server.shutdown()
                 server.server_close()

@@ -416,7 +416,74 @@
       .avatar-toolbar { align-items:stretch; }
       .avatar-search { min-width:0; }
       .avatar-engineer-row,.avatar-engineer-header { grid-template-columns:minmax(85px,120px) minmax(80px,1fr) 72px; gap:7px; }
+      .quality-feedback-summary { grid-template-columns:1fr 1fr; }
+      .quality-reason-head { flex-direction:column; align-items:flex-start; }
     }
+    .quality-feedback-panel { margin-top:16px; }
+    .quality-feedback-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:1px; padding:1px; background:var(--line); border-bottom:1px solid var(--line); }
+    .quality-feedback-stat { min-width:0; padding:14px 18px; background:#fff; }
+    .quality-feedback-stat span { display:block; color:var(--muted); font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; }
+    .quality-feedback-stat strong { display:block; margin-top:4px; color:var(--ink); font-size:20px; line-height:1.25; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+    .quality-feedback-stat small { display:block; margin-top:3px; color:var(--muted); font-size:11px; line-height:1.35; }
+    .quality-feedback-section { padding:16px 20px 18px; border-bottom:1px solid var(--line); }
+    .quality-feedback-section:last-child { border-bottom:0; }
+    .quality-feedback-section-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:12px; }
+    .quality-feedback-section-head h3 { margin:0; font-size:16px; }
+    .quality-feedback-section-head span { color:var(--muted); font-size:12px; }
+    .quality-feedback-filter-bar { display:flex; align-items:center; gap:8px; }
+    .quality-reason-list { display:grid; gap:10px; }
+    .quality-reason-row { display:grid; gap:6px; width:100%; padding:11px 14px; border:1px solid #d8dce4; border-radius:6px; background:#fff; text-align:left; font:inherit; color:var(--ink); cursor:pointer; transition:border-color .15s ease, background-color .15s ease; }
+    .quality-reason-row:hover,.quality-reason-row:focus-visible { border-color:var(--accent); background:#FDFBF7; outline:2px solid rgba(188,112,74,.25); outline-offset:1px; }
+    .quality-reason-row[aria-pressed="true"] { border-color:var(--accent); background:#FBF2EC; box-shadow:inset 3px 0 0 var(--accent); }
+    .quality-reason-row.is-empty { opacity:.68; cursor:default; }
+    .quality-reason-head { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+    .quality-reason-title { display:flex; align-items:center; flex-wrap:wrap; gap:8px; font-weight:700; font-size:13px; }
+    .quality-top-tag { padding:2px 6px; border-radius:3px; color:#fff; background:var(--accent); font-size:10px; font-weight:800; letter-spacing:.03em; }
+    .quality-reason-metrics { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .quality-reason-metrics strong { color:var(--ink); font-size:14px; }
+    .quality-reason-track { height:10px; overflow:hidden; border-radius:4px; background:#E6EBF0; }
+    .quality-reason-fill { height:100%; border-radius:4px; background:#0873B9; }
+    .quality-reason-fill.reason-waiting { background:#C98A1A; }
+    .quality-reason-fill.reason-blocked { background:#B53D2B; }
+    .quality-reason-fill.reason-active { background:#138A72; }
+    .quality-reason-fill.reason-no_active_work { background:#0873B9; }
+    .quality-reason-fill.reason-ownership { background:#6F42C1; }
+    .quality-reason-meta { display:flex; flex-wrap:wrap; gap:6px 14px; color:var(--muted); font-size:11px; line-height:1.4; }
+    .quality-reason-comment { color:var(--ink); font-style:italic; }
+    .quality-duplicate-wrap { margin-top:14px; padding-top:12px; border-top:1px dashed #c8ced8; }
+    .quality-duplicate-wrap h4 { margin:0 0 8px; font-size:13px; color:var(--muted); }
+    .quality-duplicate-chips { display:flex; flex-wrap:wrap; gap:8px; }
+    .quality-duplicate-chip { padding:5px 10px; border:1px solid #c8ced8; border-radius:4px; background:#FAF9F3; font-size:12px; }
+    .quality-feedback-table-wrap { max-height:min(42vh,420px); overflow:auto; border:1px solid #d8dce4; }
+    .quality-feedback-table { width:100%; min-width:780px; border-collapse:collapse; font:13px "Segoe UI",Tahoma,sans-serif; }
+    .quality-feedback-table th { position:sticky; top:0; z-index:1; padding:9px 10px; color:#FAF9F3; background:var(--deep); text-align:left; white-space:nowrap; }
+    .quality-feedback-table td { padding:9px 10px; border-bottom:1px solid #d8dce4; text-align:left; vertical-align:top; overflow-wrap:anywhere; }
+    .quality-feedback-table tbody tr:nth-child(even) td { background:#F0F3F5; }
+    .quality-feedback-table td.qf-num { font-variant-numeric:tabular-nums; white-space:nowrap; }
+    .quality-feedback-issue-title { display:block; margin-top:3px; color:var(--muted); font-size:11px; line-height:1.35; }
+    .quality-reason-pill { display:inline-flex; align-items:center; padding:2px 7px; border-radius:4px; font-size:11px; font-weight:700; line-height:1.35; background:#E8EEF1; color:var(--ink); }
+    .quality-reason-pill.reason-waiting { color:#7A4F01; background:#FBECC9; }
+    .quality-reason-pill.reason-blocked { color:#8A2418; background:#F8DCD8; }
+    .quality-reason-pill.reason-active { color:#0E5A47; background:#D3F0E6; }
+    .quality-reason-pill.reason-no_active_work { color:#0A4C7A; background:#D8ECF9; }
+    .quality-reason-pill.reason-ownership { color:#4A268A; background:#EAE0F8; }
+    .quality-reason-pill.reason-same_work { color:#8A2418; background:#F8DCD8; }
+    .quality-reason-pill.reason-separate_work { color:#0E5A47; background:#D3F0E6; }
+    .quality-reason-pill.reason-unsure { color:#455568; background:#E3E8EE; }
+    .quality-status-pill { display:inline-flex; align-items:center; padding:2px 6px; border-radius:3px; font-size:10px; font-weight:700; white-space:nowrap; }
+    .quality-status-pill.open { color:#7A4F01; background:#FBECC9; }
+    .quality-status-pill.closed { color:#0E5A47; background:#D3F0E6; }
+    .issue-quality-feedback { margin-top:6px; padding:5px 8px; border-left:3px solid #7686A3; border-radius:0 4px 4px 0; background:#F4F7FA; font-size:11px; line-height:1.4; }
+    .issue-quality-feedback.reason-waiting { border-left-color:#C98A1A; background:#FEF9EC; }
+    .issue-quality-feedback.reason-blocked { border-left-color:#B53D2B; background:#FDF2F0; }
+    .issue-quality-feedback.reason-active { border-left-color:#138A72; background:#EFFAF6; }
+    .issue-quality-feedback.reason-no_active_work { border-left-color:#0873B9; background:#EFF7FD; }
+    .issue-quality-feedback.reason-ownership { border-left-color:#6F42C1; background:#F6F1FC; }
+    .issue-quality-feedback-head { display:flex; flex-wrap:wrap; align-items:center; gap:5px 8px; }
+    .issue-quality-feedback-tag { color:var(--muted); font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.03em; }
+    .issue-quality-feedback-date { color:var(--muted); font-size:10px; font-variant-numeric:tabular-nums; }
+    .issue-quality-feedback-comment { margin-top:3px; color:var(--ink); font-size:11px; }
+    .member-feedback-pill { display:inline-flex; align-items:center; margin-left:6px; padding:1px 6px; border-radius:10px; color:#7A4F01; background:#FBECC9; font-size:10px; font-weight:800; vertical-align:middle; white-space:nowrap; }
   </style>
 </head>
 <body>
@@ -532,6 +599,41 @@
     <section id="loading-view" role="tabpanel" aria-labelledby="loading-tab">
     <section class="summary" aria-label="Loading summary"><div class="stat"><span>Team members</span><strong id="member-count">-</strong></div><div class="stat"><span>Total weighted loading</span><strong id="weighted-total">-</strong><small class="stat-detail" id="top-weighted-engineer">Top loading: -</small></div><div class="stat updated-stat"><span>Updated</span><strong id="updated">-</strong><button class="weight-button" type="button" id="show-weights" aria-label="View current category and technology weights" title="View weights">i</button></div></section>
     <section class="panel"><div class="panel-head"><h2 id="loading-title">Weighted team loading v2</h2><span id="status">Loading...</span></div><div class="toolbar"><label hidden>Date <select id="date-filter"><option value="latest">Latest</option></select></label><label>Search <input id="name-filter" type="search" placeholder="Member or bug number" aria-label="Search member or bug number"></label><label>Category <select id="category-filter"><option value="">All categories</option></select></label><label>Sort <select id="sort-filter"><option value="weighted_loading_value">Weighted loading</option><option value="total">Total issues</option><option value="active_uips">Active IPS</option><option value="active_hsd">Active HSD</option><option value="jira">Jira</option><option value="name">Name</option></select></label><div class="team-filter" role="group" aria-label="Filter by team"><button type="button" data-team="all" aria-pressed="true">All</button><button type="button" data-team="wifi" aria-pressed="false">WiFi</button><button type="button" data-team="bt" aria-pressed="false">BT</button><button type="button" data-team="software" aria-pressed="false">Software</button></div><button class="clear-filters" type="button" id="clear-filters" hidden>Clear filters</button></div><div class="table-wrap"><table class="sortable-table"><thead id="table-head"></thead><tbody id="table-body"></tbody><tfoot id="table-foot"></tfoot></table></div><div class="empty" id="empty" hidden><p id="empty-message"></p></div></section>
+    <section class="panel quality-feedback-panel" aria-labelledby="quality-feedback-title">
+      <div class="panel-head">
+        <h2 id="quality-feedback-title">Wireless CE Loading Quality Review · Loading 品質檢查</h2>
+        <span id="quality-feedback-updated">Top reasons open issues are not closed yet</span>
+      </div>
+      <div class="quality-feedback-summary" aria-label="Loading quality feedback summary">
+        <div class="quality-feedback-stat"><span>Top reason (not closed)</span><strong id="qf-top-reason">-</strong><small id="qf-top-reason-detail">Waiting for engineer responses</small></div>
+        <div class="quality-feedback-stat"><span>Responded issues</span><strong id="qf-responded-count">0</strong><small id="qf-responded-detail">0 invited</small></div>
+        <div class="quality-feedback-stat"><span>Needs attention</span><strong id="qf-attention-count">0</strong><small>Blocked / No active work / Wrong owner</small></div>
+        <div class="quality-feedback-stat"><span>Latest feedback</span><strong id="qf-latest-time">-</strong><small id="qf-duplicate-detail">Old active issue review</small></div>
+      </div>
+      <div class="quality-feedback-section">
+        <div class="quality-feedback-section-head">
+          <h3>Top reasons issues are not closed yet / 問題尚未結案主因排行</h3>
+          <div class="quality-feedback-filter-bar"><span id="qf-reason-filter-status">Click a reason to filter responded issues</span><button class="clear-filters" type="button" id="qf-clear-reason-filter" hidden>Show all</button></div>
+        </div>
+        <div class="quality-reason-list" id="quality-reason-list"></div>
+        <div class="quality-duplicate-wrap" id="quality-duplicate-wrap" hidden>
+          <h4>Duplicate title review / 重複標題回覆</h4>
+          <div class="quality-duplicate-chips" id="quality-duplicate-chips"></div>
+        </div>
+      </div>
+      <div class="quality-feedback-section">
+        <div class="quality-feedback-section-head">
+          <h3>Feedback by issue / 各問題回覆明細</h3>
+          <span id="qf-responses-caption">0 issues</span>
+        </div>
+        <div class="table-wrap quality-feedback-table-wrap">
+          <table class="quality-feedback-table">
+            <thead><tr><th scope="col">Issue</th><th scope="col">Engineer</th><th scope="col">Reason / 回覆原因</th><th scope="col">Comment / 補充說明</th><th scope="col">Age</th><th scope="col">Status</th><th scope="col">Responded</th></tr></thead>
+            <tbody id="quality-feedback-table-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
     <section class="panel oem-panel" aria-labelledby="oem-title"><div class="panel-head"><h2 id="oem-title">Team loading by OEM</h2></div><div class="table-wrap oem-table-wrap"><table class="oem-table"><thead><tr><th scope="col">OEM</th><th scope="col">Engineers</th><th scope="col">Active issues</th><th scope="col">Weighted loading</th></tr></thead><tbody id="oem-table-body"></tbody></table></div></section>
       <p class="footnote">Weighted Loading uses active IPS, Jira, and active HSD only. Active HSD = uHSD - Stale HSD.</p>
     </section>
@@ -647,6 +749,181 @@
       return activityValueCollator.compare(leftText, rightText);
     }
     let currentEngineerOemFilter = '';
+    let currentQualityReasonFilter = '';
+    function cleanFeedbackId(value) {
+      const text = String(value || '').trim();
+      return !text || ['na', 'n/a', 'none', 'null'].includes(text.toLowerCase()) ? '' : text;
+    }
+    function formatFeedbackDate(iso, dateOnly = false) {
+      if (!iso) return '-';
+      const parsed = new Date(iso);
+      if (Number.isNaN(parsed.getTime())) return String(iso).slice(0, 10);
+      return dateOnly
+        ? parsed.toISOString().slice(0, 10)
+        : parsed.toLocaleString(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    }
+    function feedbackReasonClass(reason) {
+      const safe = String(reason || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+      return safe ? `reason-${safe}` : '';
+    }
+    function lookupIssueFeedback(issue) {
+      if (!issue || typeof issue !== 'object') return null;
+      if (issue.loading_feedback && typeof issue.loading_feedback === 'object') return issue.loading_feedback;
+      const map = currentSnapshot.loading_feedback?.issue_feedback;
+      if (!map) return null;
+      const jiraId = cleanFeedbackId(issue.jira_id).toUpperCase();
+      if (jiraId && map.jira?.[jiraId]) return map.jira[jiraId];
+      const ipsCase = cleanFeedbackId(issue.ips_case_number);
+      if (ipsCase && map.ips?.[ipsCase]) return map.ips[ipsCase];
+      const hsdIds = [...new Set([issue.hsd_id, ...(Array.isArray(issue.hsd_ids) ? issue.hsd_ids : [])].map(cleanFeedbackId).filter(Boolean))];
+      for (const hsdId of hsdIds) {
+        if (map.hsd?.[hsdId]) return map.hsd[hsdId];
+      }
+      return null;
+    }
+    function issueQualityFeedbackHtml(issue) {
+      const feedback = lookupIssueFeedback(issue);
+      if (!feedback) return '';
+      const reasonClass = feedbackReasonClass(feedback.reason);
+      const label = feedback.reason_label || feedback.reason || 'Responded';
+      const dateText = formatFeedbackDate(feedback.responded_at, true);
+      const comment = String(feedback.comment || '').trim();
+      const actionTitle = feedback.suggested_management_action ? `Suggested follow-up: ${feedback.suggested_management_action}` : '';
+      return `<div class="issue-quality-feedback ${reasonClass}"${actionTitle ? ` title="${esc(actionTitle)}"` : ''}><div class="issue-quality-feedback-head"><span class="issue-quality-feedback-tag">Loading 品質檢查</span><span class="quality-reason-pill ${reasonClass}">${esc(label)}</span>${dateText !== '-' ? `<span class="issue-quality-feedback-date">${esc(dateText)}</span>` : ''}</div>${comment ? `<div class="issue-quality-feedback-comment">“${esc(comment)}”</div>` : ''}</div>`;
+    }
+    function feedbackIssueLinkHtml(item) {
+      const jiraBaseUrl = String(currentSnapshot.jira_base_url || 'https://jira.idoc.intel.com').replace(/\/+$/, '');
+      const parts = [];
+      const ipsCase = cleanFeedbackId(item.ips_case_number);
+      const hsdId = cleanFeedbackId(item.hsd_id);
+      const jiraId = cleanFeedbackId(item.jira_id);
+      if (ipsCase) {
+        parts.push(/^https:\/\/[^/]+/i.test(String(item.source_url || ''))
+          ? `<a href="${esc(item.source_url)}" target="_blank" rel="noopener noreferrer">IPS ${esc(ipsCase)}</a>`
+          : `IPS ${esc(ipsCase)}`);
+      }
+      if (hsdId) {
+        parts.push(/^\d+$/.test(hsdId)
+          ? `<a href="${HSD_BASE_URL}${encodeURIComponent(hsdId)}" target="_blank" rel="noopener noreferrer">HSD ${esc(hsdId)}</a>`
+          : `HSD ${esc(hsdId)}`);
+      }
+      if (jiraId) {
+        parts.push(/^[A-Z][A-Z0-9_]*-\d+$/.test(jiraId) && /^https:\/\/[^/]+/i.test(jiraBaseUrl)
+          ? `<a href="${esc(`${jiraBaseUrl}/browse/${encodeURIComponent(jiraId)}`)}" target="_blank" rel="noopener noreferrer">${esc(jiraId)}</a>`
+          : esc(jiraId));
+      }
+      return parts.length ? parts.join(' · ') : 'Issue';
+    }
+    function renderQualityFeedbackDashboard() {
+      const data = currentSnapshot.loading_feedback || {};
+      const summary = data.summary || {};
+      const oldActiveReasons = Array.isArray(data.old_active_reasons) ? data.old_active_reasons : [];
+      const duplicateReasons = Array.isArray(data.duplicate_reasons) ? data.duplicate_reasons : [];
+      const responses = Array.isArray(data.responses) ? data.responses : [];
+
+      const activeJira = new Set();
+      const activeIps = new Set();
+      const activeHsd = new Set();
+      currentSnapshot.rows.forEach(row => {
+        (Array.isArray(row.issue_details) ? row.issue_details : []).forEach(issue => {
+          if (issue.is_stale) return;
+          const j = cleanFeedbackId(issue.jira_id).toUpperCase();
+          if (j) activeJira.add(j);
+          const p = cleanFeedbackId(issue.ips_case_number);
+          if (p) activeIps.add(p);
+          [issue.hsd_id, ...(Array.isArray(issue.hsd_ids) ? issue.hsd_ids : [])].map(cleanFeedbackId).filter(Boolean).forEach(h => activeHsd.add(h));
+        });
+      });
+      const isCurrentlyOpen = item => {
+        const j = cleanFeedbackId(item.jira_id).toUpperCase();
+        if (j && activeJira.has(j)) return true;
+        const p = cleanFeedbackId(item.ips_case_number);
+        if (p && activeIps.has(p)) return true;
+        const h = cleanFeedbackId(item.hsd_id);
+        return Boolean(h && activeHsd.has(h));
+      };
+
+      const oldActiveResponses = responses.filter(item => item.review_code === 'old_active_issue');
+      const openRespondedCount = oldActiveResponses.filter(isCurrentlyOpen).length;
+      const topReason = summary.top_reason || null;
+      const attentionCodes = new Set(['blocked', 'no_active_work', 'ownership']);
+      const attentionCount = oldActiveReasons
+        .filter(item => attentionCodes.has(item.reason))
+        .reduce((sum, item) => sum + Number(item.count || 0), 0);
+
+      document.querySelector('#quality-feedback-updated').textContent = summary.latest_responded_at
+        ? `Top reasons open issues are not closed yet · Latest: ${formatFeedbackDate(summary.latest_responded_at)}`
+        : 'No quality review feedback submitted yet';
+      if (topReason && topReason.count > 0) {
+        const [enLabel, zhLabel] = String(topReason.label || topReason.reason).split(' / ');
+        document.querySelector('#qf-top-reason').textContent = enLabel || topReason.label;
+        document.querySelector('#qf-top-reason-detail').textContent = `${zhLabel ? `${zhLabel} · ` : ''}${topReason.count} issue${topReason.count === 1 ? '' : 's'} (${Number(topReason.share_pct || 0).toFixed(1)}%)`;
+      } else {
+        document.querySelector('#qf-top-reason').textContent = '-';
+        document.querySelector('#qf-top-reason-detail').textContent = 'Waiting for engineer responses';
+      }
+      const respondedCount = Number(summary.old_active_responded || oldActiveResponses.length || 0);
+      const invitedCount = Number(summary.old_active_invited || 0);
+      document.querySelector('#qf-responded-count').textContent = respondedCount;
+      document.querySelector('#qf-responded-detail').textContent = invitedCount
+        ? `${openRespondedCount} still open · ${respondedCount}/${invitedCount} invited`
+        : `${openRespondedCount} still open in current loading`;
+      document.querySelector('#qf-attention-count').textContent = attentionCount;
+      document.querySelector('#qf-latest-time').textContent = summary.latest_responded_at ? formatFeedbackDate(summary.latest_responded_at, true) : '-';
+      const dupCount = Number(summary.duplicate_responded || 0);
+      document.querySelector('#qf-duplicate-detail').textContent = dupCount
+        ? `Plus ${dupCount} duplicate-title response${dupCount === 1 ? '' : 's'}`
+        : 'Old active issue (>30d) review';
+
+      if (currentQualityReasonFilter && !oldActiveReasons.some(item => item.reason === currentQualityReasonFilter && item.count > 0)) {
+        currentQualityReasonFilter = '';
+      }
+      const maxReasonCount = Math.max(...oldActiveReasons.map(item => Number(item.count || 0)), 1);
+      const reasonList = document.querySelector('#quality-reason-list');
+      reasonList.innerHTML = oldActiveReasons.length
+        ? oldActiveReasons.map((item, index) => {
+            const count = Number(item.count || 0);
+            const pct = Number(item.share_pct || 0);
+            const barWidth = count > 0 ? Math.max(4, (count / maxReasonCount) * 100) : 0;
+            const reasonClass = feedbackReasonClass(item.reason);
+            const pressed = currentQualityReasonFilter === item.reason;
+            const isTop = index === 0 && count > 0;
+            const comments = Array.isArray(item.recent_comments) ? item.recent_comments : [];
+            const commentSnippet = comments.length
+              ? `<span class="quality-reason-comment">Recent: ${comments.slice(0, 2).map(c => `${esc(c.issue_key)}: “${esc(c.comment)}”`).join(' · ')}</span>`
+              : '';
+            return `<button class="quality-reason-row${count === 0 ? ' is-empty' : ''}" type="button" data-quality-reason="${esc(item.reason)}" aria-pressed="${String(pressed)}"${count === 0 ? ' disabled' : ''}><div class="quality-reason-head"><span class="quality-reason-title">${isTop ? '<span class="quality-top-tag">#1 TOP REASON</span>' : ''}${esc(item.label)}</span><span class="quality-reason-metrics"><strong>${count}</strong> issue${count === 1 ? '' : 's'} (${pct.toFixed(1)}%) · ${Number(item.engineer_count || 0)} engineer${Number(item.engineer_count || 0) === 1 ? '' : 's'}</span></div><div class="quality-reason-track"><div class="quality-reason-fill ${reasonClass}" style="width:${barWidth}%"></div></div><div class="quality-reason-meta"><span>Follow-up: ${esc(item.management_action || '-')}</span>${commentSnippet}</div></button>`;
+          }).join('')
+        : '<p class="issue-empty">No Loading Quality Review responses have been recorded yet.</p>';
+
+      const dupWithCounts = duplicateReasons.filter(item => Number(item.count || 0) > 0);
+      const dupWrap = document.querySelector('#quality-duplicate-wrap');
+      dupWrap.hidden = dupWithCounts.length === 0;
+      if (dupWithCounts.length) {
+        document.querySelector('#quality-duplicate-chips').innerHTML = dupWithCounts
+          .map(item => `<span class="quality-duplicate-chip">${esc(item.label)}: <strong>${Number(item.count || 0)}</strong></span>`)
+          .join('');
+      }
+
+      const activeReasonObj = oldActiveReasons.find(item => item.reason === currentQualityReasonFilter);
+      document.querySelector('#qf-reason-filter-status').textContent = activeReasonObj
+        ? `Filtered by: ${activeReasonObj.label}`
+        : 'Click a reason to filter responded issues';
+      document.querySelector('#qf-clear-reason-filter').hidden = !currentQualityReasonFilter;
+
+      const visibleResponses = currentQualityReasonFilter
+        ? responses.filter(item => item.reason === currentQualityReasonFilter)
+        : responses;
+      document.querySelector('#qf-responses-caption').textContent = `${visibleResponses.length} issue${visibleResponses.length === 1 ? '' : 's'}${currentQualityReasonFilter ? ' (filtered)' : ''}`;
+      document.querySelector('#quality-feedback-table-body').innerHTML = visibleResponses.length
+        ? visibleResponses.map(item => {
+            const reasonClass = feedbackReasonClass(item.reason);
+            const open = isCurrentlyOpen(item);
+            const ageText = item.age_days != null && item.age_days !== '' ? `${item.age_days}d` : '-';
+            return `<tr><td><div class="issue-identifiers" style="margin-top:0;">${feedbackIssueLinkHtml(item)}</div><span class="quality-feedback-issue-title">${esc(item.title || '-')}</span></td><td>${esc(item.owner || '-')}</td><td><span class="quality-reason-pill ${reasonClass}">${esc(item.reason_label || item.reason || '-')}</span></td><td>${item.comment ? esc(item.comment) : '<span style="color:var(--muted);">-</span>'}</td><td class="qf-num">${esc(ageText)}</td><td><span class="quality-status-pill ${open ? 'open' : 'closed'}">${open ? 'Open' : 'Closed'}</span></td><td class="qf-num">${esc(formatFeedbackDate(item.responded_at))}</td></tr>`;
+          }).join('')
+        : '<tr><td colspan="7" class="oem-empty">No Loading Quality Review responses match this filter yet.</td></tr>';
+    }
     function renderOemTable() {
       const oemTotals = new Map();
       currentSnapshot.rows.forEach(row => {
@@ -679,6 +956,7 @@
     }
     function renderSnapshot() {
       renderOemTable();
+      renderQualityFeedbackDashboard();
       const rows = currentSnapshot.rows.filter(row => {
         const search = document.querySelector('#name-filter').value.trim().toLowerCase();
         const nameMatch = String(row.name || '').toLowerCase().includes(search);
@@ -708,6 +986,8 @@
         const activeUips = row.active_uips ?? Math.max(0, Number(row.uips || 0) - Number(row.stale_ips || 0) - Number(row.close_pending || 0)); const activeHsd = row.active_hsd ?? Math.max(0, Number(row.uhsd || 0) - Number(row.stale_hsd || 0)); const rowIndex = currentSnapshot.rows.indexOf(row); const detailId = `member-detail-${rowIndex}`; const issueDetailsId = `member-issues-${rowIndex}`;
         const categories = Object.entries(row.category_counts || {}).filter(([, count]) => Number(count) > 0).sort((left, right) => Number(right[1]) - Number(left[1]) || left[0].localeCompare(right[0]));
         const issueDetails = Array.isArray(row.issue_details) ? row.issue_details : null;
+        const memberFeedbackCount = (issueDetails || []).reduce((count, issue) => count + (lookupIssueFeedback(issue) ? 1 : 0), 0);
+        const memberFeedbackBadge = memberFeedbackCount > 0 ? `<span class="member-feedback-pill" title="Loading 品質檢查 feedback">${memberFeedbackCount} feedback</span>` : '';
         const issueRows = (issueDetails || []).map(issue => {
           const category = String(issue.category || 'Uncategorized');
           const hsdIds = [...new Set([...(Array.isArray(issue.hsd_ids) ? issue.hsd_ids : []), issue.hsd_id].filter(Boolean).map(String))];
@@ -720,7 +1000,8 @@
             if (label !== 'Jira' || !/^[A-Z][A-Z0-9_]*-\d+$/.test(jiraKey) || !/^https:\/\/[^/]+/i.test(jiraBaseUrl)) return esc(identifier);
             return `<a href="${esc(`${jiraBaseUrl}/browse/${encodeURIComponent(jiraKey)}`)}" target="_blank" rel="noopener noreferrer">${esc(identifier)}</a>`;
           }).join(' · ');
-          if (issue.is_stale) return `<tr><td>Not counted</td><td class="issue-title">${esc(issue.ips_title || '-')}<span class="issue-identifiers">${identifiers || 'No issue ID'}</span></td><td class="issue-category">Stale IPS</td><td class="issue-reader">-</td><td class="issue-date">${esc(issue.created || '-')}</td></tr>`;
+          const qualityFeedbackMarkup = issueQualityFeedbackHtml(issue);
+          if (issue.is_stale) return `<tr><td>Not counted</td><td class="issue-title">${esc(issue.ips_title || '-')}<span class="issue-identifiers">${identifiers || 'No issue ID'}</span>${qualityFeedbackMarkup}</td><td class="issue-category">Stale IPS</td><td class="issue-reader">-</td><td class="issue-date">${esc(issue.created || '-')}</td></tr>`;
           const weight = issue.issue_weight == null ? 'Weight not saved' : `Weight ${weightNumber(issue.issue_weight)}`;
           const sourceStatus = String(issue.issue_status || '').trim();
           const ownership = issue.action_owner === 'customer' ? 'Customer pending'
@@ -746,14 +1027,14 @@
           const reason = issue.category_reason || 'The decision method was not saved for this snapshot.';
           const confidence = method === 'Machine learning' && issue.category_confidence != null && Number.isFinite(Number(issue.category_confidence)) ? ` (${Math.round(Number(issue.category_confidence) * 100)}% confidence)` : '';
           const readerMarkup = caseReaderHtml(issue, category);
-          return `<tr><td>${esc(({ valid_ips: 'IPS', hsd: 'HSD', jira: 'Jira' })[issue.source_type] || 'Issue')}</td><td class="issue-title">${esc(issue.ips_title || '-')}<span class="issue-identifiers">${identifiers || 'No issue ID'}</span></td><td class="issue-category"><div class="issue-category-head"><span class="issue-category-label">${esc(category)}</span>${correction}</div><div class="issue-category-meta"><span class="issue-weight">${weight}</span>${ownershipBadge}</div><div class="issue-category-decision"><strong>${esc(method)}</strong>${esc(confidence)}: ${esc(reason)}</div></td><td class="issue-reader">${readerMarkup}</td><td class="issue-date">${esc(issue.created || '-')}</td></tr>`;
+          return `<tr><td>${esc(({ valid_ips: 'IPS', hsd: 'HSD', jira: 'Jira' })[issue.source_type] || 'Issue')}</td><td class="issue-title">${esc(issue.ips_title || '-')}<span class="issue-identifiers">${identifiers || 'No issue ID'}</span>${qualityFeedbackMarkup}</td><td class="issue-category"><div class="issue-category-head"><span class="issue-category-label">${esc(category)}</span>${correction}</div><div class="issue-category-meta"><span class="issue-weight">${weight}</span>${ownershipBadge}</div><div class="issue-category-decision"><strong>${esc(method)}</strong>${esc(confidence)}: ${esc(reason)}</div></td><td class="issue-reader">${readerMarkup}</td><td class="issue-date">${esc(issue.created || '-')}</td></tr>`;
         }).join('');
         const issueMarkup = issueDetails === null
           ? '<p class="issue-empty">Issue-level details were not saved in this snapshot. Select a newer snapshot generated with issue details enabled.</p>'
           : issueDetails.length
             ? `<div class="issue-table-wrap"><table class="issue-table"><colgroup><col style="width:8%"><col style="width:27%"><col style="width:27%"><col style="width:26%"><col style="width:12%"></colgroup><thead><tr><th>Counted as</th><th>Issue</th><th>Category / weight</th><th>Case Reader</th><th>Date</th></tr></thead><tbody>${issueRows}</tbody></table></div>`
             : '<p class="issue-empty">No active issue records were counted for this member in this snapshot.</p>';
-        return `<tr class="member-row" aria-expanded="false"><td class="expand-cell"><button class="expand-button" type="button" data-detail-id="${detailId}" aria-expanded="false" aria-controls="${detailId}" aria-label="Show category details for ${esc(row.name)}">+</button></td><td class="name-cell"><button class="member-name-button" type="button" data-issue-detail-id="${issueDetailsId}" aria-expanded="false" aria-controls="${issueDetailsId}" aria-label="Show issues for ${esc(row.name)}">${engineerIdentityHtml(row.name)}</button></td><td>${activeUips}</td><td>${activeHsd}</td><td>${row.jira ?? 0}</td><td>${row.total ?? 0}</td><td class="weighted-cell"><button class="weighted-value" type="button" data-row-index="${rowIndex}" aria-label="View weighted loading calculation for ${esc(row.name)}">${esc(row.weighted_loading || '')}</button></td></tr><tr class="detail-row" id="${detailId}" hidden><td colspan="7"><div class="detail-content"><div class="detail-meta"><span>Active IPS <strong>${activeUips}</strong></span><span>Active HSD <strong>${activeHsd}</strong></span><span>Jira <strong>${row.jira ?? 0}</strong></span><span>Total <strong>${row.total ?? 0}</strong></span><span>uIPS <strong>${row.uips ?? 0}</strong></span><span>Stale IPS <strong>${row.stale_ips ?? 0}</strong></span><span>uHSD <strong>${row.uhsd ?? 0}</strong></span><span>Stale HSD <strong>${row.stale_hsd ?? 0}</strong></span></div><h3 class="detail-title">Active issue categories</h3><div class="category-list">${categories.length ? categories.map(([category, count]) => `<span class="category-item">${esc(category)} <strong>${count}</strong></span>`).join('') : '<span class="modal-note">No active categorized issues.</span>'}</div></div></td></tr><tr class="member-issues-row" id="${issueDetailsId}" hidden><td colspan="7"><div class="issue-detail-content"><div class="issue-detail-heading"><h3>Issues for ${esc(row.name)}</h3><span>${issueDetails === null ? 'Details unavailable' : `${issueDetails.length} ${issueDetails.length === 1 ? 'record' : 'records'}`}</span></div>${issueMarkup}</div></td></tr>`;
+        return `<tr class="member-row" aria-expanded="false"><td class="expand-cell"><button class="expand-button" type="button" data-detail-id="${detailId}" aria-expanded="false" aria-controls="${detailId}" aria-label="Show category details for ${esc(row.name)}">+</button></td><td class="name-cell"><button class="member-name-button" type="button" data-issue-detail-id="${issueDetailsId}" aria-expanded="false" aria-controls="${issueDetailsId}" aria-label="Show issues for ${esc(row.name)}">${engineerIdentityHtml(row.name)}${memberFeedbackBadge}</button></td><td>${activeUips}</td><td>${activeHsd}</td><td>${row.jira ?? 0}</td><td>${row.total ?? 0}</td><td class="weighted-cell"><button class="weighted-value" type="button" data-row-index="${rowIndex}" aria-label="View weighted loading calculation for ${esc(row.name)}">${esc(row.weighted_loading || '')}</button></td></tr><tr class="detail-row" id="${detailId}" hidden><td colspan="7"><div class="detail-content"><div class="detail-meta"><span>Active IPS <strong>${activeUips}</strong></span><span>Active HSD <strong>${activeHsd}</strong></span><span>Jira <strong>${row.jira ?? 0}</strong></span><span>Total <strong>${row.total ?? 0}</strong></span><span>uIPS <strong>${row.uips ?? 0}</strong></span><span>Stale IPS <strong>${row.stale_ips ?? 0}</strong></span><span>uHSD <strong>${row.uhsd ?? 0}</strong></span><span>Stale HSD <strong>${row.stale_hsd ?? 0}</strong></span></div><h3 class="detail-title">Active issue categories</h3><div class="category-list">${categories.length ? categories.map(([category, count]) => `<span class="category-item">${esc(category)} <strong>${count}</strong></span>`).join('') : '<span class="modal-note">No active categorized issues.</span>'}</div></div></td></tr><tr class="member-issues-row" id="${issueDetailsId}" hidden><td colspan="7"><div class="issue-detail-content"><div class="issue-detail-heading"><h3>Issues for ${esc(row.name)}</h3><span>${issueDetails === null ? 'Details unavailable' : `${issueDetails.length} ${issueDetails.length === 1 ? 'record' : 'records'}`}</span></div>${issueMarkup}</div></td></tr>`;
       }).join('');
       const totalIssues = rows.reduce((sum, row) => String(row.name || '').trim().toLowerCase() === 'jonathan tsao' ? sum : sum + Number(row.total || 0), 0);
       document.querySelector('#table-foot').innerHTML = `<tr><td class="team-total-label" colspan="5">Total issues (excluding Jonathan)</td><td class="team-total-value">${totalIssues}</td><td aria-hidden="true"></td></tr>`;
@@ -2080,6 +2361,17 @@
       if (!button) return;
       currentOemFilter = button.dataset.oem === currentOemFilter.toLowerCase() ? '' : button.dataset.oem;
       saveViewState(); renderSnapshot();
+    });
+    document.querySelector('#quality-reason-list').addEventListener('click', event => {
+      const button = event.target.closest('button[data-quality-reason]');
+      if (!button || button.disabled) return;
+      const reason = button.dataset.qualityReason;
+      currentQualityReasonFilter = currentQualityReasonFilter === reason ? '' : reason;
+      renderQualityFeedbackDashboard();
+    });
+    document.querySelector('#qf-clear-reason-filter').addEventListener('click', () => {
+      currentQualityReasonFilter = '';
+      renderQualityFeedbackDashboard();
     });
         document.querySelector('#sort-filter').addEventListener('change', event => {
           loadingSortState.key = event.target.value;

@@ -42,7 +42,7 @@ load_dotenv(ROOT / ".env", override=False)
 from APIs import Sherlock
 import issue_category_model as category_model
 from engineer_reviews import ConflictError, ReviewWorkspace, name_key
-from loading_feedback import invitation_context, save_response
+from loading_feedback import attach_loading_feedback, invitation_context, load_feedback_summary, save_response
 from handsfree_case_reader_handoff.case_domain_reader import (
     CaseDomainReader,
     customer_is_pending,
@@ -3878,6 +3878,9 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/loading-v2":
             self._send_test_team_loading(parse_qs(parsed.query).get("refresh", ["0"])[0] == "1")
             return
+        if parsed.path == "/api/loading-feedback/summary":
+            self._send_json(load_feedback_summary())
+            return
         if parsed.path == "/api/category-prediction":
             self._send_category_prediction()
             return
@@ -4153,16 +4156,23 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
             "jira_base_url": Sherlock.Jira.server.rstrip("/"),
         }
         snapshot = self._read_snapshot(selected_date)
+        feedback_summary = load_feedback_summary()
         if snapshot is not None:
             payload.update(
                 {
                     "generated_at": snapshot.get("generated_at"),
                     "categories": snapshot.get("categories") or [],
-                    "rows": _attach_team_loading_ownership(snapshot.get("rows") or []),
+                    "rows": attach_loading_feedback(
+                        _attach_team_loading_ownership(snapshot.get("rows") or []),
+                        feedback_summary,
+                    ),
+                    "loading_feedback": feedback_summary,
                     "available": True,
                     "message": "",
                 }
             )
+        else:
+            payload["loading_feedback"] = feedback_summary
 
         self._send_json(payload)
 
@@ -4356,7 +4366,11 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
 
     def _send_test_team_loading(self, force: bool = False) -> None:
         try:
-            self._send_json(_cached_team_loading(force))
+            payload = dict(_cached_team_loading(force))
+            feedback_summary = load_feedback_summary()
+            payload["rows"] = attach_loading_feedback(payload.get("rows") or [], feedback_summary)
+            payload["loading_feedback"] = feedback_summary
+            self._send_json(payload)
         except Exception as exc:
             self._send_json(
                 {"available": False, "rows": [], "message": f"Unable to query {TEAM_LOADING_TEST_TABLE} ({type(exc).__name__})."},
