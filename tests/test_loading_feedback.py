@@ -1,6 +1,7 @@
 import json
 import threading
 import unittest
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -10,10 +11,12 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from loading_feedback import (
+    NO_REPLY_EXCLUSION_DAYS,
     attach_loading_feedback,
     create_invitation,
     invitation_context,
     load_feedback_summary,
+    load_no_reply_exclusions,
     save_response,
 )
 
@@ -163,3 +166,95 @@ class LoadingFeedbackTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
                 worker.join(timeout=5)
+
+    def test_no_reply_after_5_days_automatically_excludes_issue_from_loading(self):
+        with TemporaryDirectory() as directory:
+            store = Path(directory)
+            # Legacy invitation without warning/no_reply_exclude_after must NOT be auto-excluded
+            legacy_token = create_invitation(
+                [{"code": "old_active_issue", "owner": "Zhiqiang Cai", "jira_id": "WIFI-LEGACY"}],
+                "2026-12-10T08:00:00+00:00",
+                store,
+                no_reply_exclusion_days=0,
+            )
+            self.assertTrue(legacy_token)
+
+            # Warning-enabled invitation (default 5 days)
+            token = create_invitation(
+                [{"code": "old_active_issue", "owner": "Zhiqiang Cai", "jira_id": "WIFI-555"}],
+                "2026-12-24T08:00:00+00:00",
+                store,
+            )
+            context = invitation_context(token, store)
+            self.assertEqual(context["no_reply_exclusion_days"], NO_REPLY_EXCLUSION_DAYS)
+            exclude_after = datetime.fromisoformat(context["no_reply_exclude_after"])
+
+            rows = [{
+                "name": "Zhiqiang Cai",
+                "active_uips": 1,
+                "jira": 2,
+                "active_hsd": 0,
+                "total": 3,
+                "weighted_loading": "5.50",
+                "weighted_loading_value": 5.5,
+                "category_counts": {"Throughput": 2, "Connectivity": 1},
+                "technology_counts": {"WiFi": 3},
+                "issue_details": [
+                    {
+                        "source_type": "jira",
+                        "jira_id": "WIFI-555",
+                        "category": "Throughput",
+                        "technology": "WiFi",
+                        "issue_weight": 2.5,
+                    },
+                    {
+                        "source_type": "jira",
+                        "jira_id": "WIFI-LEGACY",
+                        "category": "Throughput",
+                        "technology": "WiFi",
+                        "issue_weight": 2.0,
+                    },
+                    {
+                        "source_type": "ips",
+                        "ips_case_number": "1040001",
+                        "category": "Connectivity",
+                        "technology": "WiFi",
+                        "issue_weight": 1.0,
+                    },
+                ],
+            }]
+
+            # Before 5 days: still counted
+            before_deadline = exclude_after - timedelta(hours=1)
+            before_rows = attach_loading_feedback(rows, store_path=store, now=before_deadline)
+            self.assertEqual(before_rows[0]["total"], 3)
+            self.assertEqual(before_rows[0]["jira"], 2)
+            self.assertAlmostEqual(before_rows[0]["weighted_loading_value"], 5.5)
+            self.assertNotIn("excluded_no_reply", before_rows[0]["issue_details"][0])
+
+            # After 5 days with no reply: WIFI-555 is automatically excluded, WIFI-LEGACY is untouched
+            after_deadline = exclude_after + timedelta(minutes=1)
+            exclusions = load_no_reply_exclusions(store, now=after_deadline)
+            self.assertEqual(exclusions["count"], 1)
+            self.assertIn("WIFI-555", exclusions["jira"])
+            self.assertNotIn("WIFI-LEGACY", exclusions["jira"])
+
+            after_rows = attach_loading_feedback(rows, store_path=store, now=after_deadline)
+            self.assertEqual(after_rows[0]["total"], 2)
+            self.assertEqual(after_rows[0]["jira"], 1)
+            self.assertEqual(after_rows[0]["active_uips"], 1)
+            self.assertAlmostEqual(after_rows[0]["weighted_loading_value"], 3.0)
+            self.assertEqual(after_rows[0]["weighted_loading"], "3.00")
+            self.assertEqual(after_rows[0]["category_counts"]["Throughput"], 1)
+            self.assertEqual(after_rows[0]["technology_counts"]["WiFi"], 2)
+            self.assertTrue(after_rows[0]["issue_details"][0]["excluded_no_reply"])
+            self.assertNotIn("excluded_no_reply", after_rows[0]["issue_details"][1])
+
+            # Once the engineer replies, it is counted again
+            save_response(token, "active", "Still debugging", store)
+            replied_rows = attach_loading_feedback(rows, store_path=store, now=after_deadline)
+            self.assertEqual(replied_rows[0]["total"], 3)
+            self.assertEqual(replied_rows[0]["jira"], 2)
+            self.assertAlmostEqual(replied_rows[0]["weighted_loading_value"], 5.5)
+            self.assertNotIn("excluded_no_reply", replied_rows[0]["issue_details"][0])
+            self.assertEqual(replied_rows[0]["issue_details"][0]["loading_feedback"]["reason"], "active")

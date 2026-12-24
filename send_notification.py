@@ -60,8 +60,8 @@ EMAIL_TEMPLATE = r"""<!DOCTYPE html>
               {% set feedback_issues = issues | selectattr('links.feedback') | list %}
               {% if feedback_issues %}
               <div style="margin:0 0 24px;padding:14px 18px;background-color:#fff5f5;border:1px solid #ffc9c9;border-left:5px solid #c92a2a;color:#7a1c1c;font-size:14px;line-height:1.5;">
-                <strong>Action Required — Response Mandatory:</strong> You must submit a reason for each flagged issue below, or the issue may not be counted as active loading.<br>
-                <strong>必要動作（必填）：</strong>請務必針對下列標記問題回覆原因，否則該問題可能不計入有效 loading。
+                <strong>Action Required — Response Mandatory (5-Day Deadline):</strong> You must submit a reason for each flagged issue below within 5 days. If no reply is received after 5 days, the issue will automatically stop being counted in your active loading.<br>
+                <strong>必要動作（必填・5 天期限）：</strong>請務必於 5 天內針對下列標記問題回覆原因。若 5 天後仍未回覆，該問題將自動不再計入您的有效 loading。
               </div>
               {% else %}
               <div style="margin:0 0 24px;padding:12px 16px;background-color:#fff9db;border-left:4px solid #f59f00;color:#664d03;font-size:13px;line-height:1.5;">
@@ -85,8 +85,8 @@ EMAIL_TEMPLATE = r"""<!DOCTYPE html>
                       <tr>
                         <td style="padding:16px 18px;">
                           <div style="margin:0 0 12px;font-size:14px;line-height:1.5;color:#123822;">
-                            <strong style="color:#a8201a;">Reason Required:</strong> You must submit a reason for this issue, or it may not be counted as active loading.<br>
-                            <strong style="color:#a8201a;">必須填寫原因：</strong>請立即回覆此問題的原因，否則可能不計入有效 loading。
+                            <strong style="color:#a8201a;">Reason Required (Reply within 5 days):</strong> If no reply is received after 5 days, this issue will automatically not be counted in your active loading.<br>
+                            <strong style="color:#a8201a;">必須填寫原因（請於 5 天內回覆）：</strong>若 5 天後仍未回覆，此問題將自動不再計入您的有效 loading。
                           </div>
                           <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="width:100%;border-collapse:separate;">
                             <tr>
@@ -251,9 +251,9 @@ def render_notification_text(payload: Mapping[str, Any]) -> str:
         return "\n".join(lines)
     if any(issue["links"]["feedback"] for issue in data["issues"]):
         lines.append(
-            "Action Required — Response Mandatory: You must submit a reason for each flagged issue below, "
-            "or the issue may not be counted as active loading. / "
-            "必要動作（必填）：請務必針對下列標記問題回覆原因，否則該問題可能不計入有效 loading。"
+            "Action Required — Response Mandatory (5-Day Deadline): You must submit a reason for each flagged issue below within 5 days. "
+            "If no reply is received after 5 days, the issue will automatically stop being counted in your active loading. / "
+            "必要動作（必填・5 天期限）：請務必於 5 天內針對下列標記問題回覆原因。若 5 天後仍未回覆，該問題將自動不再計入您的有效 loading。"
         )
     else:
         lines.append("Please verify the items below before relying on the loading data. / 請先確認下列項目，再使用 loading 資料。")
@@ -265,8 +265,8 @@ def render_notification_text(payload: Mapping[str, Any]) -> str:
         ])
         if issue["links"]["feedback"]:
             lines.extend([
-                "REASON REQUIRED: You must submit a reason for this issue, or it may not be counted as active loading. / "
-                "必須填寫原因：請立即回覆此問題的原因，否則可能不計入有效 loading。",
+                "REASON REQUIRED (Reply within 5 days): If no reply is received after 5 days, this issue will automatically not be counted in your active loading. / "
+                "必須填寫原因（請於 5 天內回覆）：若 5 天後仍未回覆，此問題將自動不再計入您的有效 loading。",
                 f"Respond & Submit Reason / 立即回覆原因: {issue['links']['feedback']}",
             ])
         lines.extend([

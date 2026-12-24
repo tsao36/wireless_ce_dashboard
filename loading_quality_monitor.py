@@ -32,6 +32,7 @@ DEFAULT_SNAPSHOT_PATH = ROOT / "team_loading_latest.json"
 DEFAULT_REPORT_PATH = ROOT / "cache" / "loading_quality_latest.json"
 DEFAULT_STATE_PATH = ROOT / "cache" / "loading_quality_notification_state.json"
 DEFAULT_MONITOR_INTERVAL_DAYS = int(os.environ.get("LOADING_QUALITY_INTERVAL_DAYS", "2"))
+NOTIFICATION_POLICY_VERSION = "no_reply_5d_v1"
 DEFAULT_BUG_DASHBOARD_URL = "https://wireless-ce-dashboard.intel.com/"
 TAG_PATTERN = re.compile(r"\[[^\]]*\]")
 ISSUE_KEY_PATTERN = re.compile(r"^[A-Z][A-Z0-9]+-\d+$", re.IGNORECASE)
@@ -154,7 +155,11 @@ def audit_snapshot(
             continue
         owner = _text(row.get("name")) or "(missing owner)"
         raw_issues = row.get("issue_details")
-        issues = [issue for issue in raw_issues if not isinstance(issue, dict) or not issue.get("is_stale")] if isinstance(raw_issues, list) else []
+        issues = [
+            issue
+            for issue in raw_issues
+            if not isinstance(issue, dict) or (not issue.get("is_stale") and not issue.get("excluded_no_reply"))
+        ] if isinstance(raw_issues, list) else []
         if not owner.strip("()") or not issues:
             continue
         issue_count += len(issues)
@@ -779,9 +784,12 @@ def run_monitor(
     report = audit_snapshot(payload, max_age_hours=max_age_hours)
     fingerprint = finding_fingerprint(report)
     old_fingerprint = ""
+    old_policy_version = ""
     if state_path.is_file():
         try:
-            old_fingerprint = _text(json.loads(state_path.read_text(encoding="utf-8")).get("fingerprint"))
+            old_state = json.loads(state_path.read_text(encoding="utf-8"))
+            old_fingerprint = _text(old_state.get("fingerprint"))
+            old_policy_version = _text(old_state.get("policy_version"))
         except (OSError, ValueError, json.JSONDecodeError):
             pass
 
@@ -804,10 +812,21 @@ def run_monitor(
     write_report(report, report_path)
 
     email_enabled = enable_email if enable_email is not None else _text(os.environ.get("LOADING_QUALITY_EMAIL_ALERTS")).casefold() in {"1", "true", "yes"}
-    if email_enabled and (force_email or fingerprint != old_fingerprint) and report["status"] != "ok":
+    policy_changed = old_policy_version != NOTIFICATION_POLICY_VERSION
+    if email_enabled and (force_email or fingerprint != old_fingerprint or policy_changed) and report["status"] != "ok":
         _send_anomaly_emails(report, email or _text(os.environ.get("LOADING_QUALITY_ALERT_TO")))
     state_path.parent.mkdir(parents=True, exist_ok=True)
-    state_path.write_text(json.dumps({"fingerprint": fingerprint, "updated_at": report["checked_at"]}, indent=2), encoding="utf-8")
+    state_path.write_text(
+        json.dumps(
+            {
+                "fingerprint": fingerprint,
+                "policy_version": NOTIFICATION_POLICY_VERSION,
+                "updated_at": report["checked_at"],
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
     return report
 
 

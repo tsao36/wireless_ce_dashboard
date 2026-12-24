@@ -4118,13 +4118,13 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
             else:
                 workload = None
                 if operation == "review":
-                    rows = _load_test_team_loading().get("rows", [])
+                    rows = attach_loading_feedback(_load_test_team_loading().get("rows", []))
                     member = next((row for row in rows if name_key(row.get("name", "")) == name_key(engineer)), {})
                     active_ips = member.get("active_uips", max(0, int(member.get("uips", 0)) - int(member.get("stale_ips", 0)) - int(member.get("close_pending", 0))))
                     active_hsd = member.get("active_hsd", max(0, int(member.get("uhsd", 0)) - int(member.get("stale_hsd", 0))))
                     workload = {"issue_count": int(active_ips) + int(active_hsd) + int(member.get("jira", 0)),
                                 "weighted": float(member.get("weighted_loading_value", 0)),
-                                "issues": [issue for issue in member.get("issue_details", []) if not issue.get("is_stale")]}
+                                "issues": [issue for issue in member.get("issue_details", []) if not issue.get("is_stale") and not issue.get("excluded_no_reply")]}
                 result = store.save_record(engineer, operation, record, workload)
             self._send_json(result)
         except ConflictError as exc:

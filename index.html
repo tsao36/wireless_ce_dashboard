@@ -300,10 +300,17 @@
     .avatar-chart-legend span { display:inline-flex; align-items:center; gap:5px; }
     .avatar-swatch { width:12px; height:12px; border-radius:3px; background:#D7A47D; }
     .avatar-swatch.used { background:#138A72; }
+    .avatar-feedback-meter-wrap { position:relative; padding-top:18px; }
+    .avatar-feedback-goal-tag { position:absolute; top:0; left:80%; transform:translateX(-50%); color:var(--deep); font-size:10px; font-weight:700; white-space:nowrap; }
     .avatar-feedback-meter { position:relative; display:flex; height:28px; overflow:hidden; border-radius:4px; background:#D8DEE3; }
+    .avatar-feedback-goal-line { position:absolute; top:0; bottom:0; left:80%; width:2px; background:#152536; box-shadow:0 0 0 1px rgba(255,255,255,.75); pointer-events:none; }
     .avatar-feedback-positive { background:#138A72; }
     .avatar-feedback-negative { background:#C85C4A; }
     .avatar-feedback-labels { display:flex; justify-content:space-between; gap:12px; margin-top:8px; font-size:12px; font-weight:700; font-variant-numeric:tabular-nums; }
+    .avatar-feedback-goal-row { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:8px; padding:6px 9px; border-radius:4px; background:#F0F3F5; color:var(--ink); font-size:11px; font-weight:700; font-variant-numeric:tabular-nums; }
+    .avatar-goal-badge { display:inline-block; margin-top:5px; padding:2px 7px; border-radius:3px; background:#E3E8EE; color:#455568; font-size:10px; font-weight:700; text-transform:none; letter-spacing:0; }
+    .avatar-goal-badge.met { background:#D6EEE8; color:#0E5A47; }
+    .avatar-goal-badge.below { background:#FDE6CE; color:#9A470A; }
     .avatar-breakdown { margin-top:20px; padding-top:16px; border-top:1px solid var(--line); }
     .avatar-breakdown h4 { margin:0 0 9px; font-size:13px; }
     .avatar-breakdown-row { display:grid; grid-template-columns:minmax(72px,105px) minmax(80px,1fr) 40px; align-items:center; gap:7px; margin:7px 0; color:var(--muted); font-size:11px; }
@@ -510,14 +517,14 @@
         <div class="avatar-stat"><span>Eligible adoption</span><strong id="avatar-eligible-adoption-rate">-</strong><small id="avatar-eligible-detail">Excluding waiting/admin cases</small></div>
         <div class="avatar-stat"><span>Raw adoption</span><strong id="avatar-adoption-rate">-</strong><small>AVATAR / all IPS cases</small></div>
         <div class="avatar-stat"><span>Covered cases</span><strong id="avatar-covered-cases">-</strong><small id="avatar-covered-detail">AVATAR / created IPS</small></div>
-        <div class="avatar-stat"><span>Useful analysis</span><strong id="avatar-useful-rate">-</strong><small id="avatar-useful-detail">Per-IPS usefulness rating</small></div>
+        <div class="avatar-stat"><span>Useful analysis</span><strong id="avatar-useful-rate">-</strong><small id="avatar-useful-detail">Per-IPS usefulness rating</small><span class="avatar-goal-badge" id="avatar-useful-goal">Goal: 80% useful</span></div>
         <div class="avatar-stat"><span>AVATAR uses</span><strong id="avatar-use-count">-</strong><small id="avatar-mode-detail">Analyses and chats</small></div>
         <div class="avatar-stat"><span>Active users</span><strong id="avatar-active-users">-</strong><small>Unique accounts in period</small></div>
       </div>
       <p class="avatar-definition" id="avatar-definition"></p>
       <div class="avatar-grid">
         <section class="avatar-section" aria-labelledby="avatar-engineer-title"><div class="avatar-section-head"><h3 id="avatar-engineer-title">Engineer adoption</h3><span id="avatar-engineer-caption">Issues created in period</span></div><div class="avatar-chart-legend" aria-label="Adoption legend"><span><i class="avatar-swatch used" aria-hidden="true"></i>Used AVATAR</span><span><i class="avatar-swatch" aria-hidden="true"></i>No AVATAR activity</span></div><div class="avatar-engineer-chart" id="avatar-engineer-chart" role="img" aria-label="IPS cases with and without AVATAR use by engineer"></div></section>
-        <section class="avatar-section" aria-labelledby="avatar-feedback-title"><div class="avatar-section-head"><h3 id="avatar-feedback-title">Feedback quality</h3><span id="avatar-feedback-caption">Thumbs and skill ratings</span></div><div class="avatar-feedback-meter" id="avatar-feedback-meter"><div class="avatar-feedback-positive" id="avatar-feedback-positive"></div><div class="avatar-feedback-negative" id="avatar-feedback-negative"></div></div><div class="avatar-feedback-labels"><span id="avatar-positive-label">Helpful -</span><span id="avatar-negative-label">Not helpful -</span></div><div class="avatar-breakdown"><h4>AVATAR use mode</h4><div id="avatar-use-mode"></div></div><div class="avatar-breakdown"><h4>Technology</h4><div id="avatar-technology"></div></div><div class="avatar-breakdown"><h4>Why AVATAR wasn't used</h4><div id="avatar-non-use-reasons"></div></div></section>
+        <section class="avatar-section" aria-labelledby="avatar-feedback-title"><div class="avatar-section-head"><h3 id="avatar-feedback-title">Feedback quality</h3><span id="avatar-feedback-caption">Thumbs and skill ratings · Goal: 80% useful</span></div><div class="avatar-feedback-meter-wrap"><span class="avatar-feedback-goal-tag">Goal 80%</span><div class="avatar-feedback-meter" id="avatar-feedback-meter"><div class="avatar-feedback-positive" id="avatar-feedback-positive"></div><div class="avatar-feedback-negative" id="avatar-feedback-negative"></div><div class="avatar-feedback-goal-line" aria-hidden="true"></div></div></div><div class="avatar-feedback-labels"><span id="avatar-positive-label">Helpful -</span><span id="avatar-negative-label">Not helpful -</span></div><div class="avatar-feedback-goal-row" id="avatar-feedback-goal"><span>Target: 80% useful</span><span class="avatar-goal-badge" id="avatar-feedback-goal-badge">Goal: 80%</span></div><div class="avatar-breakdown"><h4>AVATAR use mode</h4><div id="avatar-use-mode"></div></div><div class="avatar-breakdown"><h4>Technology</h4><div id="avatar-technology"></div></div><div class="avatar-breakdown"><h4>Why AVATAR wasn't used</h4><div id="avatar-non-use-reasons"></div></div></section>
       </div>
       <section class="avatar-section" aria-labelledby="avatar-trend-title"><div class="avatar-section-head"><h3 id="avatar-trend-title">12-week usage momentum</h3><span>Weekly trend</span></div><p class="avatar-trend-description" id="avatar-trend-description"><strong>Bar height and number = total AVATAR uses that week.</strong> The label shows the week start. Hover over a bar to see the number of unique IPS cases and active users, so rising bars indicate broader or more frequent AVATAR adoption.</p><div class="avatar-trend-wrap"><div class="avatar-trend" id="avatar-trend" role="img" aria-labelledby="avatar-trend-title" aria-describedby="avatar-trend-description"></div></div></section>
       <section class="avatar-section avatar-reason-stats-section" aria-labelledby="avatar-waiting-logs-title"><div class="avatar-section-head"><h3 id="avatar-waiting-logs-title">Waiting on debug data (follow-up queue)</h3><span id="avatar-waiting-logs-caption">Cases awaiting customer logs before AVATAR can be run</span></div><div class="avatar-reason-stats-wrap"><table class="avatar-reason-stats-table"><thead><tr><th scope="col">IPS</th><th scope="col">Engineer</th><th scope="col">Created</th><th scope="col">Title</th><th scope="col">Note</th><th scope="col">Action</th></tr></thead><tbody id="avatar-waiting-logs-body"></tbody></table></div></section>
@@ -833,7 +840,7 @@
       const activeHsd = new Set();
       currentSnapshot.rows.forEach(row => {
         (Array.isArray(row.issue_details) ? row.issue_details : []).forEach(issue => {
-          if (issue.is_stale) return;
+          if (issue.is_stale || issue.excluded_no_reply) return;
           const j = cleanFeedbackId(issue.jira_id).toUpperCase();
           if (j) activeJira.add(j);
           const p = cleanFeedbackId(issue.ips_case_number);
@@ -936,7 +943,7 @@
       currentSnapshot.rows.forEach(row => {
         const engineerKey = String(row.name || '').trim().toLowerCase();
         (Array.isArray(row.issue_details) ? row.issue_details : []).forEach(issue => {
-          if (issue.is_stale) return;
+          if (issue.is_stale || issue.excluded_no_reply) return;
           const oem = String(issue.customer || '').trim();
           if (!oem || oem.toLowerCase() === 'na') return;
           const key = oem.toLowerCase();
@@ -953,7 +960,7 @@
       const selectedEngineer = currentSnapshot.rows.find(row => String(row.name || '').trim().toLowerCase() === currentEngineerOemFilter);
       if (currentEngineerOemFilter && !selectedEngineer) currentEngineerOemFilter = '';
       const engineerOems = new Set((selectedEngineer?.issue_details || [])
-        .filter(issue => !issue.is_stale)
+        .filter(issue => !issue.is_stale && !issue.excluded_no_reply)
         .map(issue => String(issue.customer || '').trim().toLowerCase())
         .filter(oem => oem && oem !== 'na'));
       const visibleOemRows = currentEngineerOemFilter ? oemRows.filter(([key]) => engineerOems.has(key)) : oemRows;
@@ -972,7 +979,7 @@
         );
         const category = document.querySelector('#category-filter').value;
         const teamMatch = currentTeamFilter === 'all' || TEAM_MEMBERS[currentTeamFilter].has(String(row.name || '').trim().toLowerCase());
-        const oemMatch = !currentOemFilter || (Array.isArray(row.issue_details) && row.issue_details.some(issue => !issue.is_stale && String(issue.customer || '').trim().toLowerCase() === currentOemFilter.toLowerCase()));
+        const oemMatch = !currentOemFilter || (Array.isArray(row.issue_details) && row.issue_details.some(issue => !issue.is_stale && !issue.excluded_no_reply && String(issue.customer || '').trim().toLowerCase() === currentOemFilter.toLowerCase()));
         return (!search || nameMatch || bugMatch) && teamMatch && oemMatch && (!category || Number(row.category_counts?.[category] || 0) > 0);
       }).sort((left, right) => {
         const key = loadingSortState.key;
@@ -1009,6 +1016,10 @@
           }).join(' · ');
           const qualityFeedbackMarkup = issueQualityFeedbackHtml(issue);
           if (issue.is_stale) return `<tr><td>Not counted</td><td class="issue-title">${esc(issue.ips_title || '-')}<span class="issue-identifiers">${identifiers || 'No issue ID'}</span>${qualityFeedbackMarkup}</td><td class="issue-category">Stale IPS</td><td class="issue-reader">-</td><td class="issue-date">${esc(issue.created || '-')}</td></tr>`;
+          if (issue.excluded_no_reply) {
+            const exclDays = Number(issue.no_reply_exclusion?.exclusion_days || 5);
+            return `<tr><td>Not counted</td><td class="issue-title">${esc(issue.ips_title || '-')}<span class="issue-identifiers">${identifiers || 'No issue ID'}</span><div class="qf-bug-badge needs-attention">Auto-excluded: no reply after ${exclDays} days</div></td><td class="issue-category">No reply (${exclDays}d+)</td><td class="issue-reader">-</td><td class="issue-date">${esc(issue.created || '-')}</td></tr>`;
+          }
           const weight = issue.issue_weight == null ? 'Weight not saved' : `Weight ${weightNumber(issue.issue_weight)}`;
           const sourceStatus = String(issue.issue_status || '').trim();
           const ownership = issue.action_owner === 'customer' ? 'Customer pending'
@@ -1731,12 +1742,29 @@
             const notUsefulIssuesCount = Number(period.not_useful_result_issues || 0);
             const ratedIssuesCount = Number(period.rated_result_issues ?? (usefulIssuesCount + partialIssuesCount + notUsefulIssuesCount));
             const unratedIssuesCount = Number(period.unrated_result_issues ?? Math.max(0, Number(period.avatar_issues || 0) - ratedIssuesCount));
-            document.querySelector('#avatar-useful-rate').textContent = ratedIssuesCount
-              ? `${Number(period.useful_result_rate ?? (usefulIssuesCount * 100 / ratedIssuesCount)).toFixed(1)}%`
+            const AVATAR_FEEDBACK_GOAL_PCT = 80;
+            const usefulRateValue = ratedIssuesCount
+              ? Number(period.useful_result_rate ?? (usefulIssuesCount * 100 / ratedIssuesCount))
+              : null;
+            document.querySelector('#avatar-useful-rate').textContent = usefulRateValue !== null
+              ? `${usefulRateValue.toFixed(1)}%`
               : '—';
             document.querySelector('#avatar-useful-detail').textContent = ratedIssuesCount
               ? `${usefulIssuesCount.toLocaleString()} useful · ${partialIssuesCount.toLocaleString()} partial · ${notUsefulIssuesCount.toLocaleString()} not useful · ${unratedIssuesCount.toLocaleString()} unrated`
               : `0 rated · ${unratedIssuesCount.toLocaleString()} AVATAR IPS unrated`;
+            const usefulGoalBadge = document.querySelector('#avatar-useful-goal');
+            if (usefulGoalBadge) {
+              if (usefulRateValue === null) {
+                usefulGoalBadge.className = 'avatar-goal-badge';
+                usefulGoalBadge.textContent = `Goal: ${AVATAR_FEEDBACK_GOAL_PCT}% useful`;
+              } else if (usefulRateValue >= AVATAR_FEEDBACK_GOAL_PCT) {
+                usefulGoalBadge.className = 'avatar-goal-badge met';
+                usefulGoalBadge.textContent = `Goal: ${AVATAR_FEEDBACK_GOAL_PCT}% · Met (+${(usefulRateValue - AVATAR_FEEDBACK_GOAL_PCT).toFixed(1)}%)`;
+              } else {
+                usefulGoalBadge.className = 'avatar-goal-badge below';
+                usefulGoalBadge.textContent = `Goal: ${AVATAR_FEEDBACK_GOAL_PCT}% · ${(AVATAR_FEEDBACK_GOAL_PCT - usefulRateValue).toFixed(1)}% to goal`;
+              }
+            }
             document.querySelector('#avatar-use-count').textContent = Number(period.uses || 0).toLocaleString();
             document.querySelector('#avatar-mode-detail').textContent = `${Number(period.analyses || 0).toLocaleString()} analyses · ${Number(period.chats || 0).toLocaleString()} chats`;
             document.querySelector('#avatar-active-users').textContent = Number(period.active_users || 0).toLocaleString();
@@ -1801,11 +1829,27 @@
             const feedbackTotal = Number(feedback.signals || 0);
             const positive = Number(feedback.positive || 0);
             const negative = Number(feedback.negative || 0);
+            const positivePct = feedbackTotal ? positive * 100 / feedbackTotal : null;
             document.querySelector('#avatar-feedback-positive').style.width = `${feedbackTotal ? positive / feedbackTotal * 100 : 0}%`;
             document.querySelector('#avatar-feedback-negative').style.width = `${feedbackTotal ? negative / feedbackTotal * 100 : 0}%`;
-            document.querySelector('#avatar-positive-label').textContent = `Helpful ${positive.toLocaleString()}`;
+            document.querySelector('#avatar-positive-label').textContent = positivePct !== null
+              ? `Helpful ${positive.toLocaleString()} (${positivePct.toFixed(1)}%)`
+              : `Helpful ${positive.toLocaleString()}`;
             document.querySelector('#avatar-negative-label').textContent = `Not helpful ${negative.toLocaleString()}`;
-            document.querySelector('#avatar-feedback-caption').textContent = feedbackTotal ? `${feedbackTotal.toLocaleString()} rated signals` : 'No rated feedback in this period';
+            document.querySelector('#avatar-feedback-caption').textContent = feedbackTotal ? `${feedbackTotal.toLocaleString()} rated signals · Goal: ${AVATAR_FEEDBACK_GOAL_PCT}% useful` : `No rated feedback in this period · Goal: ${AVATAR_FEEDBACK_GOAL_PCT}% useful`;
+            const feedbackGoalBadge = document.querySelector('#avatar-feedback-goal-badge');
+            if (feedbackGoalBadge) {
+              if (positivePct === null) {
+                feedbackGoalBadge.className = 'avatar-goal-badge';
+                feedbackGoalBadge.textContent = `Goal: ${AVATAR_FEEDBACK_GOAL_PCT}%`;
+              } else if (positivePct >= AVATAR_FEEDBACK_GOAL_PCT) {
+                feedbackGoalBadge.className = 'avatar-goal-badge met';
+                feedbackGoalBadge.textContent = `${positivePct.toFixed(1)}% · Met (+${(positivePct - AVATAR_FEEDBACK_GOAL_PCT).toFixed(1)}%)`;
+              } else {
+                feedbackGoalBadge.className = 'avatar-goal-badge below';
+                feedbackGoalBadge.textContent = `${positivePct.toFixed(1)}% · ${(AVATAR_FEEDBACK_GOAL_PCT - positivePct).toFixed(1)}% to goal`;
+              }
+            }
             renderAvatarBreakdown(period.use_modes, '#avatar-use-mode');
             renderAvatarBreakdown(period.technologies, '#avatar-technology');
             renderAvatarBreakdown(period.non_use_reasons, '#avatar-non-use-reasons');

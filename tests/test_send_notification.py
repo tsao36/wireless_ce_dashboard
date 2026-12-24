@@ -114,8 +114,12 @@ class NotificationTemplateTests(unittest.TestCase):
         self.assertIn('href="https://example.com/loading-feedback.html#token"', html)
         self.assertLess(html.index('href="https://example.com/loading-feedback.html#token"'), html.index("Title / 標題"))
         self.assertLess(plain.index("https://example.com/loading-feedback.html#token"), plain.index("Title / 標題"))
-        self.assertIn("may not be counted as active loading", html)
-        self.assertIn("may not be counted as active loading", plain)
+        self.assertIn("5 days", html)
+        self.assertIn("automatically", html)
+        self.assertIn("5 天", html)
+        self.assertIn("5 days", plain)
+        self.assertIn("automatically", plain)
+        self.assertIn("5 天", plain)
 
 
 if __name__ == "__main__":

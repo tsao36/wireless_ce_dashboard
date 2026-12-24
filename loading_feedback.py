@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 STORE_PATH = Path(__file__).resolve().parent / ".loading_feedback"
+NO_REPLY_EXCLUSION_DAYS = 5
 CHOICES = {
     "old_active_issue": [
         ("active", "Actively progressing / 正在積極處理中", "Review progress at the next normal checkpoint."),
@@ -35,18 +36,29 @@ def _write_record(path, record):
         temporary.unlink(missing_ok=True)
 
 
-def create_invitation(findings, snapshot_time, store_path=STORE_PATH):
+def create_invitation(
+    findings,
+    snapshot_time,
+    store_path=STORE_PATH,
+    *,
+    no_reply_exclusion_days=NO_REPLY_EXCLUSION_DAYS,
+):
     eligible = [finding for finding in findings if finding.get("code") in CHOICES]
     if not eligible:
         return ""
     token = secrets.token_urlsafe(32)
     digest = hashlib.sha256(token.encode()).hexdigest()
     now = datetime.now(timezone.utc)
-    _write_record(store_path / "invitations" / f"{digest}.json", {
+    record = {
         "created_at": now.isoformat(), "expires_at": (now + timedelta(days=90)).isoformat(),
         "snapshot_time": snapshot_time, "findings": findings,
         "review_code": eligible[0]["code"],
-    })
+    }
+    if no_reply_exclusion_days and int(no_reply_exclusion_days) > 0:
+        days = int(no_reply_exclusion_days)
+        record["no_reply_exclusion_days"] = days
+        record["no_reply_exclude_after"] = (now + timedelta(days=days)).isoformat()
+    _write_record(store_path / "invitations" / f"{digest}.json", record)
     return token
 
 
@@ -208,12 +220,146 @@ def _aggregate_reason_buckets(review_code, entries, choice_map):
     return result
 
 
-def load_feedback_summary(store_path=STORE_PATH):
+def _parse_iso_utc(value):
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _compute_no_reply_exclusions(invitations, raw_responses, *, now=None):
+    current_time = now if now is not None else datetime.now(timezone.utc)
+    if current_time.tzinfo is None:
+        current_time = current_time.replace(tzinfo=timezone.utc)
+    else:
+        current_time = current_time.astimezone(timezone.utc)
+
+    responded_canonical = set()
+    responded_jira = set()
+    responded_ips = set()
+    responded_hsd = set()
+    for record in raw_responses:
+        for finding in record.get("findings") or []:
+            if not isinstance(finding, dict):
+                continue
+            key = _canonical_issue_key(finding)
+            if key:
+                responded_canonical.add(key)
+            jira_id = _clean_id(finding.get("jira_id")).upper()
+            if jira_id:
+                responded_jira.add(jira_id)
+            ips_case = _clean_id(finding.get("ips_case_number"))
+            if ips_case:
+                responded_ips.add(ips_case)
+            hsd_id = _clean_id(finding.get("hsd_id"))
+            if hsd_id:
+                responded_hsd.add(hsd_id)
+
+    earliest_by_key = {}
+    for invitation in invitations:
+        exclude_after = _parse_iso_utc(invitation.get("no_reply_exclude_after"))
+        if exclude_after is None:
+            continue
+        invited_at = str(invitation.get("created_at") or "").strip()
+        review_code = str(invitation.get("review_code") or "").strip()
+        exclusion_days = int(invitation.get("no_reply_exclusion_days") or NO_REPLY_EXCLUSION_DAYS)
+        for finding in invitation.get("findings") or []:
+            if not isinstance(finding, dict):
+                continue
+            canonical_key = _canonical_issue_key(finding)
+            if not canonical_key:
+                continue
+            jira_id = _clean_id(finding.get("jira_id")).upper()
+            ips_case = _clean_id(finding.get("ips_case_number"))
+            hsd_id = _clean_id(finding.get("hsd_id"))
+            existing = earliest_by_key.get(canonical_key)
+            if existing is None or exclude_after < existing["exclude_after_dt"]:
+                earliest_by_key[canonical_key] = {
+                    "canonical_key": canonical_key,
+                    "exclude_after_dt": exclude_after,
+                    "excluded_after": exclude_after.isoformat(),
+                    "invited_at": invited_at,
+                    "exclusion_days": exclusion_days,
+                    "review_code": review_code,
+                    "jira_id": jira_id,
+                    "ips_case_number": ips_case,
+                    "hsd_id": hsd_id,
+                    "owner": str(finding.get("owner") or "").strip(),
+                    "title": str(finding.get("title") or "").strip(),
+                }
+            else:
+                if jira_id and not existing["jira_id"]:
+                    existing["jira_id"] = jira_id
+                if ips_case and not existing["ips_case_number"]:
+                    existing["ips_case_number"] = ips_case
+                if hsd_id and not existing["hsd_id"]:
+                    existing["hsd_id"] = hsd_id
+
+    by_jira = {}
+    by_ips = {}
+    by_hsd = {}
+    items = []
+    for entry in earliest_by_key.values():
+        if current_time < entry["exclude_after_dt"]:
+            continue
+        if (
+            entry["canonical_key"] in responded_canonical
+            or (entry["jira_id"] and entry["jira_id"] in responded_jira)
+            or (entry["ips_case_number"] and entry["ips_case_number"] in responded_ips)
+            or (entry["hsd_id"] and entry["hsd_id"] in responded_hsd)
+        ):
+            continue
+        public_entry = {
+            "reason": "no_reply_5d",
+            "exclusion_days": entry["exclusion_days"],
+            "invited_at": entry["invited_at"],
+            "excluded_after": entry["excluded_after"],
+            "review_code": entry["review_code"],
+            "jira_id": entry["jira_id"],
+            "ips_case_number": entry["ips_case_number"],
+            "hsd_id": entry["hsd_id"],
+            "owner": entry["owner"],
+            "title": entry["title"],
+        }
+        items.append(public_entry)
+        if entry["jira_id"]:
+            by_jira[entry["jira_id"]] = public_entry
+        if entry["ips_case_number"]:
+            by_ips[entry["ips_case_number"]] = public_entry
+        if entry["hsd_id"]:
+            by_hsd[entry["hsd_id"]] = public_entry
+
+    items.sort(key=lambda item: item["excluded_after"])
+    return {
+        "count": len(items),
+        "items": items,
+        "jira": by_jira,
+        "ips": by_ips,
+        "hsd": by_hsd,
+    }
+
+
+def load_no_reply_exclusions(store_path=STORE_PATH, *, now=None):
+    """Return issues whose 5-day no-reply warning deadline has elapsed without a response."""
+    store = Path(store_path)
+    invitations = _read_json_records(store / "invitations")
+    raw_responses = _read_json_records(store / "responses")
+    return _compute_no_reply_exclusions(invitations, raw_responses, now=now)
+
+
+def load_feedback_summary(store_path=STORE_PATH, *, now=None):
     """Aggregate loading quality review invitations and engineer responses."""
     store = Path(store_path)
     choice_map = _choice_lookup()
     invitations = _read_json_records(store / "invitations")
     raw_responses = _read_json_records(store / "responses")
+    no_reply_exclusions = _compute_no_reply_exclusions(invitations, raw_responses, now=now)
 
     invited_all = set()
     invited_old_active = set()
@@ -319,6 +465,7 @@ def load_feedback_summary(store_path=STORE_PATH):
             "duplicate_responded": len(duplicate_entries),
             "invitations_total": len(invited_all),
             "old_active_invited": len(invited_old_active),
+            "no_reply_excluded_count": no_reply_exclusions["count"],
             "top_reason": top_reason,
             "latest_responded_at": latest_responded_at,
         },
@@ -330,6 +477,7 @@ def load_feedback_summary(store_path=STORE_PATH):
             "ips": latest_by_ips,
             "hsd": latest_by_hsd,
         },
+        "no_reply_exclusions": no_reply_exclusions,
     }
 
 
@@ -358,10 +506,68 @@ def _match_issue_feedback(issue, issue_feedback):
     return None
 
 
-def attach_loading_feedback(rows, feedback_summary=None, store_path=STORE_PATH):
-    """Return rows with matching loading quality feedback attached to each bug."""
-    summary = feedback_summary if feedback_summary is not None else load_feedback_summary(store_path)
+def _recompute_row_excluding_no_reply(row, excluded_issues):
+    if not excluded_issues:
+        return dict(row)
+    updated = dict(row)
+    weight_delta = 0.0
+    ips_delta = 0
+    jira_delta = 0
+    hsd_delta = 0
+    cat_counts = dict(row.get("category_counts") or {}) if isinstance(row.get("category_counts"), dict) else None
+    tech_counts = dict(row.get("technology_counts") or {}) if isinstance(row.get("technology_counts"), dict) else None
+
+    for issue in excluded_issues:
+        try:
+            weight_delta += float(issue.get("issue_weight") or 0.0)
+        except (TypeError, ValueError):
+            pass
+        source_type = str(issue.get("source_type") or "").strip().casefold()
+        if source_type == "jira" or (not source_type and _clean_id(issue.get("jira_id"))):
+            jira_delta += 1
+        elif source_type == "hsd" or (not source_type and _clean_id(issue.get("hsd_id")) and not _clean_id(issue.get("ips_case_number"))):
+            hsd_delta += 1
+        else:
+            ips_delta += 1
+        if cat_counts is not None:
+            category = str(issue.get("category") or "").strip()
+            if category in cat_counts:
+                cat_counts[category] = max(0, int(cat_counts[category] or 0) - 1)
+        if tech_counts is not None:
+            tech = str(issue.get("technology") or "").strip()
+            if tech in tech_counts:
+                tech_counts[tech] = max(0, int(tech_counts[tech] or 0) - 1)
+
+    excluded_count = len(excluded_issues)
+    if "active_uips" in updated and ips_delta:
+        updated["active_uips"] = max(0, int(updated.get("active_uips") or 0) - ips_delta)
+    if "jira" in updated and jira_delta:
+        updated["jira"] = max(0, int(updated.get("jira") or 0) - jira_delta)
+    if "active_hsd" in updated and hsd_delta:
+        updated["active_hsd"] = max(0, int(updated.get("active_hsd") or 0) - hsd_delta)
+    if "total" in updated:
+        updated["total"] = max(0, int(updated.get("total") or 0) - excluded_count)
+    if "weighted_loading_value" in updated and updated.get("weighted_loading_value") is not None:
+        try:
+            new_weight = max(0.0, round(float(updated["weighted_loading_value"]) - weight_delta, 2))
+            updated["weighted_loading_value"] = new_weight
+            if updated.get("weighted_loading") not in (None, ""):
+                updated["weighted_loading"] = f"{new_weight:.2f}"
+        except (TypeError, ValueError):
+            pass
+    if cat_counts is not None:
+        updated["category_counts"] = cat_counts
+    if tech_counts is not None:
+        updated["technology_counts"] = tech_counts
+    updated["excluded_no_reply_count"] = excluded_count
+    return updated
+
+
+def attach_loading_feedback(rows, feedback_summary=None, store_path=STORE_PATH, *, now=None):
+    """Return rows with matching loading quality feedback attached and 5-day no-reply issues excluded."""
+    summary = feedback_summary if feedback_summary is not None else load_feedback_summary(store_path, now=now)
     issue_feedback = summary.get("issue_feedback") or {}
+    no_reply_exclusions = summary.get("no_reply_exclusions") or {}
     attached_rows = []
     for row in rows or []:
         if not isinstance(row, dict):
@@ -372,6 +578,7 @@ def attach_loading_feedback(rows, feedback_summary=None, store_path=STORE_PATH):
             attached_rows.append(dict(row))
             continue
         new_details = []
+        newly_excluded = []
         for issue in details:
             if not isinstance(issue, dict):
                 new_details.append(issue)
@@ -389,10 +596,22 @@ def attach_loading_feedback(rows, feedback_summary=None, store_path=STORE_PATH):
                     "follow_up_status": matched["follow_up_status"],
                     "age_days": matched.get("age_days"),
                 }
+                new_issue.pop("excluded_no_reply", None)
+                new_issue.pop("no_reply_exclusion", None)
             else:
                 new_issue.pop("loading_feedback", None)
+                matched_exclusion = _match_issue_feedback(issue, no_reply_exclusions)
+                if matched_exclusion is not None and not new_issue.get("is_stale"):
+                    already_excluded = bool(new_issue.get("excluded_no_reply"))
+                    new_issue["excluded_no_reply"] = True
+                    new_issue["no_reply_exclusion"] = matched_exclusion
+                    if not already_excluded:
+                        newly_excluded.append(new_issue)
+                else:
+                    new_issue.pop("excluded_no_reply", None)
+                    new_issue.pop("no_reply_exclusion", None)
             new_details.append(new_issue)
-        new_row = dict(row)
+        new_row = _recompute_row_excluding_no_reply(row, newly_excluded)
         new_row["issue_details"] = new_details
         attached_rows.append(new_row)
     return attached_rows

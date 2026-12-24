@@ -329,6 +329,83 @@ class LoadingQualityMonitorTests(unittest.TestCase):
         second = {"findings": [finding], "checked_at": "2026-11-26T13:00:00"}
         self.assertEqual(finding_fingerprint(first), finding_fingerprint(second))
 
+    def test_no_reply_excluded_issues_are_not_audited_as_active(self):
+        payload = {
+            "generated_at": "2026-11-26T12:00:00+00:00",
+            "rows": [{
+                "name": "Zhiqiang Cai",
+                "weighted_loading_value": 0,
+                "active_uips": 0,
+                "jira": 0,
+                "active_hsd": 0,
+                "issue_details": [{
+                    "source_type": "jira",
+                    "jira_id": "WIFI-555",
+                    "ips_title": "Old issue with no reply",
+                    "created": "2026-01-01",
+                    "issue_weight": 2.0,
+                    "excluded_no_reply": True,
+                }],
+            }],
+        }
+        report = audit_snapshot(payload, now=datetime(2026, 11, 26, 13, tzinfo=timezone.utc))
+        self.assertEqual(report["findings"], [])
+
+    def test_run_monitor_sends_warning_once_when_policy_version_changes(self):
+        import json
+        from loading_quality_monitor import NOTIFICATION_POLICY_VERSION, run_monitor
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            snapshot_path = root / "snapshot.json"
+            report_path = root / "report.json"
+            state_path = root / "state.json"
+            now_iso = datetime.now(timezone.utc).isoformat()
+            snapshot = {
+                "generated_at": now_iso,
+                "rows": [{
+                    "name": "Zhiqiang Cai",
+                    "weighted_loading_value": 2.0,
+                    "active_uips": 0,
+                    "jira": 1,
+                    "active_hsd": 0,
+                    "issue_details": [{
+                        "source_type": "jira",
+                        "jira_id": "WIFI-555",
+                        "ips_title": "Wi-Fi disconnects repeatedly after sleep resume",
+                        "category": "Connectivity",
+                        "created": "2026-01-01",
+                        "issue_weight": 2.0,
+                    }],
+                }],
+            }
+            snapshot_path.write_text(json.dumps(snapshot), encoding="utf-8")
+            fp = finding_fingerprint(audit_snapshot(snapshot))
+            # Pre-policy state has same fingerprint, no policy_version
+            state_path.write_text(json.dumps({"fingerprint": fp, "updated_at": now_iso}), encoding="utf-8")
+
+            with patch("loading_quality_monitor._send_anomaly_emails") as send_emails:
+                run_monitor(
+                    snapshot_path,
+                    report_path,
+                    state_path=state_path,
+                    enable_ai=False,
+                    enable_email=True,
+                )
+                self.assertEqual(send_emails.call_count, 1)
+                saved_state = json.loads(state_path.read_text(encoding="utf-8"))
+                self.assertEqual(saved_state["policy_version"], NOTIFICATION_POLICY_VERSION)
+
+                # Second run with same findings and updated policy_version does not resend
+                run_monitor(
+                    snapshot_path,
+                    report_path,
+                    state_path=state_path,
+                    enable_ai=False,
+                    enable_email=True,
+                )
+                self.assertEqual(send_emails.call_count, 1)
+
 
 if __name__ == "__main__":
     unittest.main()
