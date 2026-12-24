@@ -33,7 +33,7 @@ class CaseReaderShadowAdapterTests(unittest.TestCase):
         rows = [
             {"group_name": "Engineer A", "source_type": "jira", "jira_id": "WIFI-1", "title": "mute", "technology": "BT"},
             {"group_name": "Engineer A", "source_type": "ips", "ips_case_number": "2", "title": "other", "technology": "WiFi"},
-            {"group_name": "Engineer A", "source_type": "hsd", "title": "HSD"},
+            {"group_name": "Engineer A", "source_type": "hsd", "hsd_id": "14029348835", "title": "HSD"},
         ]
         with (patch.object(loading_dashboard, "yearly_weight_rows", return_value=rows),
               patch.object(loading_dashboard, "_case_reader_only_predictions", side_effect=AssertionError("unexpected reader")),
@@ -41,7 +41,7 @@ class CaseReaderShadowAdapterTests(unittest.TestCase):
               patch.object(issue_category_model, "load_category_model", return_value={}),
               patch.object(issue_category_model, "load_weight_map", return_value=({"audio": 2.0, "connectivity": 1.5}, {}, 1.0)),
               patch.object(issue_category_model, "classify_issue_title", return_value=("Connectivity", 0.8))):
-            totals, note = loading_dashboard._yearly_weighted_loading([], "engineer"); self.assertEqual(totals, {"engineer a": 4.5}); self.assertEqual(note, "")
+            totals, note = loading_dashboard._yearly_weighted_loading([], "engineer"); self.assertEqual(totals, {"engineer a": 5.0}); self.assertEqual(note, "")
 
     def test_checklist_outputs_map_only_to_supported_dashboard_categories(self):
         expected = {
@@ -310,11 +310,12 @@ class CaseReaderShadowAdapterTests(unittest.TestCase):
         rows = [{"issue_details": [
             {"source_type": "valid_ips", "ips_case_number": "00123", "category": "Audio"},
             {"source_type": "jira", "jira_id": "WIFI-9", "category": "BIOS", "jira_assignee": "Engineer"},
-            {"source_type": "hsd", "ips_case_number": "00123"},
+            {"source_type": "hsd", "hsd_id": "14029348835", "category": "ICPS/Killer"},
         ]}]
         predictions = {
             "123": {"category": "Connectivity", "domain": "Connectivity", "reasoning": "Connection drops", "evidence": ["link down"], "confidence": 0.8},
             "WIFI-9": {"domain": "Others", "reasoning": "Unclear", "evidence": []},
+            "14029348835": {"category": "Performance", "domain": "Performance", "reasoning": "High CPU usage", "evidence": ["792ms"], "confidence": 0.85},
         }
         with (patch.object(loading_dashboard, "_case_reader_payload", return_value={"predictions": {}}),
               patch.object(loading_dashboard, "_case_reader_only_predictions", return_value=predictions),
@@ -325,7 +326,8 @@ class CaseReaderShadowAdapterTests(unittest.TestCase):
         self.assertEqual(issues[0]["case_reader"]["evidence"], ["link down"])
         self.assertEqual(issues[1]["case_reader"]["domain"], "Others")
         self.assertEqual(issues[1]["ownership_source"], "jira_assignment")
-        self.assertNotIn("case_reader", issues[2])
+        self.assertEqual(issues[2]["category"], "ICPS/Killer")
+        self.assertEqual(issues[2]["case_reader"]["category"], "Performance")
 
     def test_team_loading_attaches_current_reader_ownership(self):
         rows = [{"issue_details": [
@@ -418,6 +420,96 @@ class CaseReaderShadowAdapterTests(unittest.TestCase):
         self.assertEqual(queue["WIFI-975208"]["jira_id"], "WIFI-975208")
         self.assertEqual(queue["WIFI-975208"]["ips_case_number"], "")
         self.assertEqual(queue["WIFI-975208"]["ips_title"], "WiFi firmware error")
+
+    def test_team_loading_case_reader_queue_includes_hsd_issues(self):
+        rows = [{
+            "name": "Sam Hsu",
+            "issue_details": [{
+                "source_type": "hsd",
+                "ips_case_number": "",
+                "jira_id": "",
+                "hsd_id": "14029348835",
+                "ips_title": "[ICS 60.6.1005.0] ICS Fastartup test fail",
+                "issue_status": "open",
+                "created": "2026-12-21",
+                "technology": "",
+                "category": "ICPS/Killer",
+            }],
+        }]
+
+        queue = loading_dashboard._team_loading_case_reader_queue({}, rows)
+
+        self.assertEqual(queue["14029348835"]["engineer"], "Sam Hsu")
+        self.assertEqual(queue["14029348835"]["hsd_id"], "14029348835")
+        self.assertEqual(queue["14029348835"]["ips_case_number"], "")
+        self.assertEqual(queue["14029348835"]["jira_id"], "")
+
+    def test_hsd_issues_are_categorized_weighted_and_counted_in_category_counts(self):
+        import offload_reporter_issues as offload
+
+        breakdown = [{
+            "reporter": "Timdaway Lai",
+            "num_unpromoted_ips": 1,
+            "num_stale": 0,
+            "num_close_pending": 0,
+            "num_jira": 0,
+            "num_unpromoted_hsd": 1,
+            "num_stale_hsd": 0,
+            "total_current_issue_count": 2,
+        }]
+        weight_rows = [
+            {
+                "reporter": "Timdaway Lai",
+                "source_type": "valid_ips",
+                "ips_case_number": "1040001",
+                "hsd_id": "",
+                "jira_id": "",
+                "title": "Wi-Fi disconnects",
+                "technology": "WiFi",
+                "is_stale": False,
+                "is_close_pending": False,
+                "created": "2026-12-20",
+            },
+            {
+                "reporter": "Timdaway Lai",
+                "source_type": "hsd",
+                "ips_case_number": "",
+                "hsd_id": "22023903464",
+                "jira_id": "",
+                "title": "[Wi-Fi 7 MLO] 5 GHz Link Failure Causes Connectivity Loss",
+                "technology": "WiFi",
+                "is_stale": False,
+                "is_close_pending": False,
+                "created": "2026-12-15",
+            },
+        ]
+        model_config = ({}, ({"connectivity": 1.93, "roaming": 2.6}, {"connectivity|wifi": 1.93, "roaming|wifi": 2.6}, 1.0))
+        with (
+            patch.object(offload, "_get_unpromoted_ips_rows_for_weighting", return_value=weight_rows),
+            patch.object(issue_category_model, "classify_issue_title", return_value=("Connectivity", 0.9)),
+        ):
+            summary, category_rows, issue_details = offload._build_weighted_summary(
+                db=Mock(),
+                table="ips_jira_bugs_v2",
+                breakdown_rows=breakdown,
+                model_path=str(loading_dashboard.CATEGORY_MODEL_PATH),
+                weight_map_path=str(loading_dashboard.WEIGHT_MAP_PATH),
+                model_config=model_config,
+                category_overrides={"22023903464": "Roaming"},
+                use_llm=False,
+            )
+
+        self.assertEqual(summary["timdaway lai"]["weighted_unpromoted_ips"], 1.93)
+        self.assertEqual(summary["timdaway lai"]["weighted_hsd"], 2.6)
+        self.assertEqual(summary["timdaway lai"]["weighted_current_issue_count"], 4.53)
+        self.assertEqual(
+            {(r["category"], r["technology"]): r["issue_count"] for r in category_rows},
+            {("Connectivity", "WiFi"): 1, ("Roaming", "WiFi"): 1},
+        )
+        hsd_detail = next(item for item in issue_details["timdaway lai"] if item["source_type"] == "hsd")
+        self.assertEqual(hsd_detail["category"], "Roaming")
+        self.assertEqual(hsd_detail["category_method"], "Human review")
+        self.assertEqual(hsd_detail["issue_weight"], 2.6)
 
     def test_case_reader_backfill_only_fetches_numeric_ips_comments(self):
         reader = Mock()

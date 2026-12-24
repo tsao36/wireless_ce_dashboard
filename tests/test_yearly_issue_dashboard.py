@@ -43,6 +43,55 @@ def test_yearly_api_excludes_old_years_and_preserves_legacy_source(monkeypatch):
         assert cursor.execute.call_args.args[1] == (expected_year, expected_year + 1)
 
 
+def test_yearly_api_overlays_jira_is_sw_change_from_legacy_table_with_fallback(monkeypatch):
+    import loading_dashboard as dashboard
+
+    monkeypatch.setattr(dashboard, "CURRENT_YEAR", 2026)
+    connection = MagicMock()
+    cursor = connection.cursor.return_value.__enter__.return_value
+    v2_cols = [
+        "ips_created_date",
+        "jira_created_date",
+        "engineer",
+        "jira_id",
+        "jira_status",
+        "jira_is_sw_change",
+        "jira_state_reason",
+    ]
+    cursor.fetchall.side_effect = [
+        [
+            *[("ips_jira_bugs", col) for col in ("ips_created_date", "jira_id", "jira_is_sw_change")],
+            *[("ips_jira_bugs_v2", col) for col in v2_cols],
+        ],
+        [("ips_jira_bugs_v2", 2026)],
+        [
+            (None, date(2026, 2, 1), "Engineer A", "WIFI-1", "Closed", False, "Duplicate"),
+            (None, date(2026, 2, 2), "Engineer A", "WIFI-2", "Closed", False, "Not a defect"),
+            (None, date(2026, 2, 3), "Engineer A", "WIFI-3", "Closed", False, "Fixed"),
+            (None, date(2026, 2, 4), "Engineer A", "WIFI-4", "Implemented", False, "NA"),
+        ],
+        [
+            ("WIFI-1", True),
+            ("WIFI-2", False),
+        ],
+    ]
+    monkeypatch.setattr(dashboard, "_yearly_db_connection", lambda: (connection, False))
+    monkeypatch.setattr(dashboard, "_start_case_reader_backfill", lambda queue: None)
+    monkeypatch.setattr(
+        dashboard,
+        "_yearly_weighted_loading",
+        lambda records, group_field, selected_year, resources: ({}, ""),
+    )
+
+    result = dashboard._load_yearly_issues(2026, dashboard.TEAM_LOADING_TEST_TABLE)
+    group = result["engineers"]["groups"][0]
+    assert group["name"] == "Engineer A"
+    assert group["jira_count"] == 4
+    # WIFI-1 from legacy True + WIFI-3 fallback Fixed + WIFI-4 fallback Implemented = 3
+    assert group["fixed_jira"] == 3
+    assert result["engineers"]["total"]["fixed_jira"] == 3
+
+
 def test_scorecard_deduplicates_issue_ids_and_uses_dax_rates():
     rows = [
         {
@@ -548,3 +597,82 @@ def test_yearly_reader_comparison_uses_same_category_as_weight(monkeypatch):
     assert note == ""
     assert resources["reader_comparisons"][0]["category"] == "Audio"
     assert resources["reader_comparisons"][0]["category_method"] == "Human review"
+
+
+def test_yearly_rollups_deduplicate_unlinked_jira_matching_unpromoted_ips():
+    rows = [
+        # Embedded IPS case number in unlinked Jira summary
+        {
+            "engineer": "KJ Fang",
+            "ips_case_number": "1039614",
+            "ips_status": "New",
+            "ips_jira_promo_status": "Failed",
+            "ips_created_date": date(2026, 11, 26),
+            "ips_title": "[NVL][Samsung] Data TPUT decreases",
+            "bug_project": "WIFI",
+        },
+        {
+            "engineer": "KJ Fang",
+            "ips_case_number": "0",
+            "jira_id": "WIFI-991587",
+            "jira_status": "Open",
+            "jira_created_date": date(2026, 12, 15),
+            "jira_summary": "01039614 - [NVL][Samsung] Data TPUT decreases",
+            "bug_project": "WIFI",
+        },
+        # Exact normalized title match for same engineer
+        {
+            "engineer": "Yu-Wei Chen",
+            "ips_case_number": "1040443",
+            "ips_status": "New",
+            "ips_jira_promo_status": "Failed",
+            "ips_created_date": date(2026, 12, 2),
+            "ips_title": "[ASUS][HQ] BT Driver YB During Reboot",
+            "bug_project": "BT",
+        },
+        {
+            "engineer": "Yu-Wei Chen",
+            "ips_case_number": "0",
+            "jira_id": "BT-552689",
+            "jira_status": "Pending",
+            "jira_created_date": date(2026, 12, 16),
+            "jira_summary": "[ASUS][HQ] BT Driver YB During Reboot",
+            "bug_project": "BT",
+        },
+        # Different engineer with same title must NOT be suppressed
+        {
+            "engineer": "Frank Lee",
+            "ips_case_number": "1040999",
+            "ips_status": "New",
+            "ips_jira_promo_status": "Not Yet Promoted",
+            "ips_created_date": date(2026, 12, 17),
+            "ips_title": "[ASUS][HQ] BT Driver YB During Reboot",
+            "bug_project": "BT",
+        },
+    ]
+
+    summary = aggregate_yearly_records(rows, "engineer", 2026)
+    by_name = {group["name"]: group for group in summary["groups"]}
+    assert by_name["KJ Fang"]["total_issue_count"] == 1
+    assert by_name["KJ Fang"]["not_promoted_ips"] == 0
+    assert by_name["Yu-Wei Chen"]["total_issue_count"] == 1
+    assert by_name["Yu-Wei Chen"]["not_promoted_ips"] == 0
+    assert by_name["Frank Lee"]["total_issue_count"] == 1
+    assert by_name["Frank Lee"]["not_promoted_ips"] == 1
+    assert summary["total"]["total_issue_count"] == 3
+    assert summary["total"]["not_promoted_ips"] == 1
+
+    weight_rows = yearly_weight_rows(rows, "engineer", 2026)
+    assert len(weight_rows) == 3
+    assert {(r["group_name"], r["source_type"], r.get("ips_case_number", ""), r.get("jira_id", "")) for r in weight_rows} == {
+        ("KJ Fang", "jira", "", "WIFI-991587"),
+        ("Yu-Wei Chen", "jira", "", "BT-552689"),
+        ("Frank Lee", "ips", "1040999", ""),
+    }
+
+    active_rows = active_weight_rows(rows, "engineer", today=date(2026, 12, 21), year=2026)
+    assert {(r["group_name"], r["source_type"], r.get("ips_case_number", ""), r.get("jira_id", "")) for r in active_rows} == {
+        ("KJ Fang", "jira", "", "WIFI-991587"),
+        ("Yu-Wei Chen", "jira", "", "BT-552689"),
+        ("Frank Lee", "valid_ips", "1040999", ""),
+    }

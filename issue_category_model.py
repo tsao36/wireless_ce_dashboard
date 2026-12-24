@@ -1180,7 +1180,13 @@ def category_override_key(row: Dict[str, Any]) -> str:
     case_number = str(row.get("ips_case_number") or "").strip().lstrip("0")
     if case_number:
         return case_number
-    return str(row.get("jira_id") or "").strip().upper()
+    jira_id = str(row.get("jira_id") or "").strip().upper()
+    if jira_id:
+        return jira_id
+    hsd_id = str(row.get("hsd_id") or "").strip()
+    if hsd_id and hsd_id.upper() != "NA":
+        return hsd_id.lstrip("0") if hsd_id.isdigit() else hsd_id.upper()
+    return ""
 
 
 def calculate_weight_for_category(

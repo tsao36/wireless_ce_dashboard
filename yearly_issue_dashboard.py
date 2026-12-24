@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import date, datetime, timezone
+import re
 from typing import Any, Iterable
 
 
@@ -393,22 +394,102 @@ def active_weight_rows(
                 "is_field_issue": "field issue" in title.casefold(),
             })
 
-    return list(candidates.values())
+    return list(_dedup_ips_matched_by_active_jira(candidates.values()))
+
+
+def _embedded_ips_id(title: str) -> str:
+    match = re.match(r"^\s*0*([1-9][0-9]{5,8})(?:\s*[-–—:_/\]\s]|$)", title or "")
+    return match.group(1) if match else ""
+
+
+def _norm_issue_title(title: str) -> str:
+    cleaned = re.sub(r"^\s*0*[1-9][0-9]{5,8}\s*[-–—:]\s*", "", (title or "").strip())
+    return re.sub(r"\s+", " ", cleaned).strip().casefold()
+
+
+def _row_reporter_key(row: dict[str, Any]) -> str:
+    return _normalized(row.get("engineer")) or _normalized(row.get("reporter"))
+
+
+def _unlinked_jira_matched_ips_ids(records: Iterable[dict[str, Any]]) -> set[str]:
+    materialized = list(records)
+    jira_embedded_ips: set[str] = set()
+    jira_reporter_titles: set[tuple[str, str]] = set()
+    for row in materialized:
+        jira_id = _valid_id(row.get("jira_id")) or _valid_id(row.get("ips_jira_id"))
+        if not jira_id or _valid_ips_id(row.get("ips_case_number")):
+            continue
+        jira_title = _text(row.get("jira_summary")) or _text(row.get("jira_title"))
+        embedded = _embedded_ips_id(jira_title)
+        if embedded:
+            jira_embedded_ips.add(embedded)
+        norm_title = _norm_issue_title(jira_title)
+        reporter_key = _row_reporter_key(row)
+        if norm_title and reporter_key:
+            jira_reporter_titles.add((reporter_key, norm_title))
+
+    if not jira_embedded_ips and not jira_reporter_titles:
+        return set()
+
+    matched: set[str] = set()
+    for row in materialized:
+        ips_id = _valid_ips_id(row.get("ips_case_number"))
+        if not ips_id or _valid_id(row.get("jira_id")) or _valid_id(row.get("ips_jira_id")):
+            continue
+        if ips_id in jira_embedded_ips:
+            matched.add(ips_id)
+            continue
+        norm_title = _norm_issue_title(_text(row.get("ips_title")))
+        reporter_key = _row_reporter_key(row)
+        if norm_title and reporter_key and (reporter_key, norm_title) in jira_reporter_titles:
+            matched.add(ips_id)
+    return matched
+
+
+def _dedup_ips_matched_by_active_jira(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    materialized = list(rows)
+    jira_embedded_ips: set[str] = set()
+    jira_group_titles: set[tuple[str, str]] = set()
+    for row in materialized:
+        if row.get("source_type") != "jira":
+            continue
+        embedded = _embedded_ips_id(str(row.get("title") or ""))
+        if embedded:
+            jira_embedded_ips.add(embedded)
+        norm_title = _norm_issue_title(str(row.get("title") or ""))
+        if norm_title:
+            jira_group_titles.add((str(row.get("group_name") or "").casefold(), norm_title))
+
+    result: list[dict[str, Any]] = []
+    for row in materialized:
+        if row.get("source_type") == "valid_ips":
+            ips_id = str(row.get("ips_case_number") or "").lstrip("0")
+            norm_title = _norm_issue_title(str(row.get("title") or ""))
+            group_key = str(row.get("group_name") or "").casefold()
+            if (ips_id and ips_id in jira_embedded_ips) or (
+                norm_title and (group_key, norm_title) in jira_group_titles
+            ):
+                continue
+        result.append(row)
+    return result
 
 
 def yearly_weight_rows(
     records: Iterable[dict[str, Any]], group_field: str, year: int | None = None
 ) -> list[dict[str, Any]]:
     """Return deduplicated source rows contributing to annual issue counts."""
+    year_records = [
+        row for row in records
+        if year is None or _in_year(bug_created_date(row), year)
+    ]
+    matched_unlinked_ips = _unlinked_jira_matched_ips_ids(year_records)
     jira_rows: dict[tuple[str, str], dict[str, Any]] = {}
     ips_rows: dict[tuple[str, str], dict[str, Any]] = {}
     promoted_ips: set[tuple[str, str]] = set()
     hsd_rows: dict[tuple[str, str], dict[str, Any]] = {}
     promoted_hsd: set[tuple[str, str]] = set()
 
-    for row in records:
-        if year is not None and not _in_year(bug_created_date(row), year):
-            continue
+    for row in year_records:
         group_name = _group_name(row, group_field)
         group_key = group_name.casefold()
         title = _text(row.get("ips_title")) or _text(row.get("jira_summary")) or _text(row.get("hsd_title"))
@@ -432,13 +513,13 @@ def yearly_weight_rows(
         if ips_id:
             key = (group_key, ips_id)
             ips_rows.setdefault(key, {**common, "source_type": "ips", "ips_case_number": ips_id})
-            if _normalized(row.get("ips_jira_promo_status")) in {"promoted", "done"}:
+            if _normalized(row.get("ips_jira_promo_status")) in {"promoted", "done"} or ips_id in matched_unlinked_ips:
                 promoted_ips.add(key)
 
         hsd_id = _valid_id(row.get("hsd_id"))
         if hsd_id:
             key = (group_key, hsd_id.casefold())
-            hsd_rows.setdefault(key, {**common, "source_type": "hsd"})
+            hsd_rows.setdefault(key, {**common, "source_type": "hsd", "hsd_id": hsd_id})
             if _valid_id(row.get("hsd_promoted_id")):
                 promoted_hsd.add(key)
 
@@ -462,6 +543,7 @@ def _metrics(records: list[dict[str, Any]], year: int | None = None) -> dict[str
         for row in ips_records
         if _normalized(row.get("ips_jira_promo_status")) in {"promoted", "done"}
     }
+    promoted_ips |= _unlinked_jira_matched_ips_ids(year_records)
     promoted_ips.discard("")
 
     hsd_ids = {_valid_id(row.get("hsd_id")) for row in hsd_records}

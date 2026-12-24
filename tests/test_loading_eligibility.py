@@ -685,6 +685,77 @@ class LoadingEligibilityTests(unittest.TestCase):
             ["1039614"],
         )
 
+    def test_unlinked_jira_with_embedded_ips_or_same_title_deduplicates_unpromoted_ips(self):
+        # Case 1: Jira summary carries leading IPS case number (e.g. 01039614 - ...)
+        self.add_row(
+            engineer="KJ Fang",
+            ips_case_number=1039614,
+            ips_status="New",
+            ips_jira_promo_status="Failed",
+            ips_created_date=self.current,
+            ips_title="[NVL][Samsung] Data TPUT decreases",
+        )
+        self.add_row(
+            engineer="KJ Fang",
+            ips_case_number=0,
+            ips_status="NA",
+            jira_id="WIFI-991587",
+            jira_status="Open",
+            jira_created_date=self.current,
+            jira_summary="01039614 - [NVL][Samsung] Data TPUT decreases",
+        )
+        # Case 2: Jira summary has exact same title for same reporter without IPS prefix
+        self.add_row(
+            engineer="Yu-Wei Chen",
+            ips_case_number=1040443,
+            ips_status="New",
+            ips_jira_promo_status="Failed",
+            ips_created_date=self.current,
+            ips_title="[ASUS][HQ] BT Driver YB During Reboot",
+        )
+        self.add_row(
+            engineer="Yu-Wei Chen",
+            ips_case_number=0,
+            ips_status="NA",
+            jira_id="BT-552689",
+            jira_status="Pending",
+            jira_created_date=self.current,
+            jira_summary="[ASUS][HQ] BT Driver YB During Reboot",
+        )
+        # Case 3: Unrelated reporter with same title should NOT suppress another reporter's IPS
+        self.add_row(
+            engineer="Frank Lee",
+            ips_case_number=1040999,
+            ips_status="New",
+            ips_jira_promo_status="Not Yet Promoted",
+            ips_created_date=self.current,
+            ips_title="[ASUS][HQ] BT Driver YB During Reboot",
+        )
+
+        breakdown = {row["reporter"]: row for row in offload._get_reporter_current_breakdown(self, "fixture", 21)}
+        counts = {row["reporter"]: row for row in offload._get_reporter_current_counts(self, "fixture", 21)}
+        details = offload._get_unpromoted_ips_rows_for_weighting(
+            self, "fixture", include_jira=True, include_hsd=True,
+        )
+
+        for reporter in ("KJ Fang", "Yu-Wei Chen"):
+            self.assertEqual(breakdown[reporter]["num_unpromoted_ips"], 0)
+            self.assertEqual(breakdown[reporter]["num_jira"], 1)
+            self.assertEqual(breakdown[reporter]["total_current_issue_count"], 1)
+            self.assertEqual(counts[reporter]["total_current_issue_count"], 1)
+
+        self.assertEqual(breakdown["Frank Lee"]["num_unpromoted_ips"], 1)
+        self.assertEqual(counts["Frank Lee"]["total_current_issue_count"], 1)
+
+        self.assertEqual(
+            {(row["reporter"], row["source_type"], row["ips_case_number"], row["jira_id"]) for row in details},
+            {
+                ("KJ Fang", "jira", None, "WIFI-991587"),
+                ("Yu-Wei Chen", "jira", None, "BT-552689"),
+                ("Frank Lee", "valid_ips", "1040999", None),
+            },
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

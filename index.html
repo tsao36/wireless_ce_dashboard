@@ -502,6 +502,7 @@
       <div class="panel-head"><h2>AVATAR usage</h2><span id="avatar-updated">AI triage adoption by engineer</span></div>
       <div class="toolbar avatar-toolbar">
         <div class="avatar-period-control" id="avatar-period-control" role="group" aria-label="AVATAR usage period"><button type="button" data-period="week" aria-pressed="false">This week</button><button type="button" data-period="month" aria-pressed="false">This month</button><button type="button" data-period="year" aria-pressed="true">This year</button></div>
+        <div class="team-filter" id="avatar-team-filter" role="group" aria-label="Filter AVATAR usage by team"><button type="button" data-team="all" aria-pressed="true">All</button><button type="button" data-team="wifi" aria-pressed="false">WiFi</button><button type="button" data-team="bt" aria-pressed="false">BT</button><button type="button" data-team="software" aria-pressed="false">Software</button></div>
         <label>Engineer <input class="avatar-search" id="avatar-engineer-search" type="search" placeholder="Find an engineer" aria-label="Filter AVATAR adoption by engineer"></label>
       </div>
       <p class="avatar-status" id="avatar-status" role="status" aria-live="polite">Select this tab to load AVATAR usage.</p>
@@ -671,6 +672,7 @@
     let currentOemFilter = typeof savedViewState.oem === 'string' ? savedViewState.oem : '';
     document.querySelector('#name-filter').value = savedViewState.name || '';
     let currentYearlyTeamFilter = ['wifi', 'bt', 'software'].includes(savedViewState.yearlyTeam) ? savedViewState.yearlyTeam : 'all';
+    let currentAvatarTeamFilter = ['wifi', 'bt', 'software'].includes(savedViewState.avatarTeam) ? savedViewState.avatarTeam : 'all';
     document.querySelector('#yearly-search').value = savedViewState.yearlySearch || '';
     const yearlySortableKeys = ['name', 'total_ips', 'promoted_ips', 'not_promoted_ips', 'total_hsd', 'not_promoted_hsd', 'jira_count', 'total_issue_count', 'jira_triage_rate', 'driver_fixed_rate', 'fixed_jira', 'good_bug_ratio', 'weighted_loading'];
     const yearlyEngineerSort = yearlySortableKeys.includes(savedViewState.yearlyEngineerSort) ? savedViewState.yearlyEngineerSort : 'weighted_loading';
@@ -679,8 +681,9 @@
     const loadingSortKeys = ['weighted_loading_value', 'total', 'active_uips', 'active_hsd', 'jira', 'name'];
     document.querySelector('#sort-filter').value = loadingSortKeys.includes(savedViewState.sort) ? savedViewState.sort : 'weighted_loading_value';
     const loadingSortState = { key: document.querySelector('#sort-filter').value, direction: document.querySelector('#sort-filter').value === 'name' ? 'asc' : 'desc', clickedKey: null };
-    document.querySelectorAll('.team-filter:not(#yearly-team-filter) button').forEach(button => { button.setAttribute('aria-pressed', String(button.dataset.team === currentTeamFilter)); });
+    document.querySelectorAll('#loading-view .team-filter button').forEach(button => { button.setAttribute('aria-pressed', String(button.dataset.team === currentTeamFilter)); });
     document.querySelectorAll('#yearly-team-filter button').forEach(button => { button.setAttribute('aria-pressed', String(button.dataset.team === currentYearlyTeamFilter)); });
+    document.querySelectorAll('#avatar-team-filter button').forEach(button => { button.setAttribute('aria-pressed', String(button.dataset.team === currentAvatarTeamFilter)); });
     let currentSnapshot = { rows: [], categories: [] };
     let currentActivity = { sheets: [] };
     const activitySortState = { key: null, direction: 'desc', clickedKey: null };
@@ -716,7 +719,11 @@
       sessionStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify(savedViewState));
     }
     function saveYearlyViewState() {
-      savedViewState = { ...savedViewState, yearlyYear: document.querySelector('#yearly-year').value, yearlySearch: document.querySelector('#yearly-search').value, yearlyTeam: currentYearlyTeamFilter, yearlyEngineerSort: yearlySortStates.engineer.key, yearlyCustomerSort: yearlySortStates.customer.key };
+     
+    function saveAvatarViewState() {
+      savedViewState = { ...savedViewState, avatarTeam: currentAvatarTeamFilter };
+      sessionStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify(savedViewState));
+    } savedViewState = { ...savedViewState, yearlyYear: document.querySelector('#yearly-year').value, yearlySearch: document.querySelector('#yearly-search').value, yearlyTeam: currentYearlyTeamFilter, yearlyEngineerSort: yearlySortStates.engineer.key, yearlyCustomerSort: yearlySortStates.customer.key };
       sessionStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify(savedViewState));
     }
     function sortHeader(label, key, state) {
@@ -1624,9 +1631,79 @@
               return `<tr><td>${link}<div class="avatar-reason-notes">${esc(issue.created || '')}</div></td><td>${esc(engineer)}</td><td>${outcomeBadge}</td><td>${esc(skillArea)}</td><td>${esc(failureReason)}</td><td class="avatar-reason-notes">${esc(note)}</td><td><button class="avatar-reason-button ${isPartial ? 'has-partial' : 'has-feedback'}" type="button" data-action="select-result-feedback" data-engineer="${esc(engineer)}" data-ips="${esc(ips)}">Edit rating</button></td></tr>`;
             }).join('') : '<tr><td colspan="7" class="avatar-empty">No AVATAR results have been rated partially useful or not useful for this period.</td></tr>';
           }
+          function filterAvatarPeriodByTeam(period, teamFilter) {
+            if (!period || teamFilter === 'all' || !TEAM_MEMBERS[teamFilter]) return period;
+            const members = TEAM_MEMBERS[teamFilter];
+            const filteredEngineers = (Array.isArray(period.engineers) ? period.engineers : []).filter(row =>
+              members.has(String(row.engineer || '').trim().toLowerCase())
+            );
+            const allCases = new Set();
+            const avatarCases = new Set();
+            const ineligibleCases = new Set();
+            const waitingLogsCases = new Set();
+            const usefulCases = new Set();
+            const partialCases = new Set();
+            const notUsefulCases = new Set();
+            const nonUseByLabel = new Map();
+            const nonUseSeen = new Set();
+            filteredEngineers.forEach(eng => {
+              (eng.issues || []).forEach(issue => {
+                const ips = String(issue.ips_case_number || '');
+                if (!ips) return;
+                allCases.add(ips);
+                if (issue.used_avatar) {
+                  avatarCases.add(ips);
+                  const fbCode = issue.result_feedback?.feedback_code || '';
+                  if (fbCode === 'useful') usefulCases.add(ips);
+                  else if (fbCode === 'partial') partialCases.add(ips);
+                  else if (fbCode === 'not_useful') notUsefulCases.add(ips);
+                } else {
+                  const reason = issue.non_use_reason;
+                  const code = reason?.reason_code || '';
+                  if (code === 'insufficient_debug_data' || code === 'non_technical_or_admin') ineligibleCases.add(ips);
+                  if (code === 'insufficient_debug_data') waitingLogsCases.add(ips);
+                  if (code && !nonUseSeen.has(ips)) {
+                    nonUseSeen.add(ips);
+                    const label = reason.reason_label || code;
+                    nonUseByLabel.set(label, (nonUseByLabel.get(label) || 0) + 1);
+                  }
+                }
+              });
+            });
+            const totalIssues = allCases.size;
+            const avatarIssues = avatarCases.size;
+            const manualIssues = Math.max(0, totalIssues - avatarIssues);
+            const ineligibleIssues = ineligibleCases.size;
+            const eligibleIssues = Math.max(0, totalIssues - ineligibleIssues);
+            const ratedResultIssues = usefulCases.size + partialCases.size + notUsefulCases.size;
+            const unratedResultIssues = Math.max(0, avatarIssues - ratedResultIssues);
+            const nonUseReasons = [...nonUseByLabel.entries()]
+              .map(([name, uses]) => ({ name, uses }))
+              .sort((a, b) => b.uses - a.uses || a.name.localeCompare(b.name));
+            return {
+              ...period,
+              engineers: filteredEngineers,
+              total_issues: totalIssues,
+              avatar_issues: avatarIssues,
+              manual_issues: manualIssues,
+              ineligible_issues: ineligibleIssues,
+              waiting_on_logs_issues: waitingLogsCases.size,
+              eligible_issues: eligibleIssues,
+              adoption_rate: totalIssues ? Number((avatarIssues * 100 / totalIssues).toFixed(1)) : 0,
+              eligible_adoption_rate: eligibleIssues ? Number((avatarIssues * 100 / eligibleIssues).toFixed(1)) : 0,
+              useful_result_issues: usefulCases.size,
+              partial_result_issues: partialCases.size,
+              not_useful_result_issues: notUsefulCases.size,
+              rated_result_issues: ratedResultIssues,
+              unrated_result_issues: unratedResultIssues,
+              useful_result_rate: ratedResultIssues ? Number((usefulCases.size * 100 / ratedResultIssues).toFixed(1)) : 0,
+              non_use_reasons: nonUseReasons,
+            };
+          }
           function renderAvatarUsage() {
             if (!currentAvatarUsage) return;
-            const period = currentAvatarUsage.periods?.[currentAvatarPeriod] || {};
+            const rawPeriod = currentAvatarUsage.periods?.[currentAvatarPeriod] || {};
+            const period = filterAvatarPeriodByTeam(rawPeriod, currentAvatarTeamFilter);
             const engineers = Array.isArray(period.engineers) ? period.engineers : [];
             const search = document.querySelector('#avatar-engineer-search').value.trim().toLowerCase();
             const visibleEngineers = engineers.filter(row => !search || String(row.engineer || '').toLowerCase().includes(search)).sort((left, right) => {
@@ -2107,7 +2184,7 @@
         });
         const result = await response.json();
         if (!response.ok) throw new Error(result.message || `HTTP ${response.status}`);
-        await loadSnapshot();
+        await loadSnapshot(true);
         const impact = result.weighting || {};
         showToast(`Category saved. ${impact.engineer || button.dataset.engineer} loading: ${Number(impact.engineer_weighted_loading || 0).toFixed(2)}; team total: ${Number(impact.overall_weighted_loading || 0).toFixed(2)}.`);
       } catch (error) {
@@ -2117,10 +2194,10 @@
         button.textContent = 'Update category';
       }
     }
-    async function loadSnapshot() {
+    async function loadSnapshot(forceRefresh = false) {
       const status = document.querySelector('#status'); const empty = document.querySelector('#empty'); status.textContent = 'Loading...';
       try {
-          const response = await fetch(`${API_BASE}/api/loading-v2`, { cache: 'no-store' }); if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const response = await fetch(`${API_BASE}/api/loading-v2${forceRefresh ? '?refresh=1' : ''}`, { cache: 'no-store' }); if (!response.ok) throw new Error(`HTTP ${response.status}`);
         currentSnapshot = await response.json(); if (currentSnapshot.available === false) throw new Error(currentSnapshot.message || 'Source unavailable'); currentSnapshot.rows = Array.isArray(currentSnapshot.rows) ? currentSnapshot.rows : []; currentSnapshot.categories = Array.isArray(currentSnapshot.categories) ? currentSnapshot.categories : [];
         const missingIpsUrls = currentSnapshot.rows.some(row => Array.isArray(row.issue_details) && row.issue_details.some(issue => issue.ips_case_number && !/^https:\/\/[^/]+/i.test(String(issue.ips_url || ''))));
         const requiredMemberNames = new Set(['sam hsu']);
@@ -2269,6 +2346,14 @@
           currentAvatarPeriod = button.dataset.period;
           renderAvatarUsage();
         });
+        document.querySelector('#avatar-team-filter').addEventListener('click', event => {
+          const button = event.target.closest('button[data-team]');
+          if (!button) return;
+          currentAvatarTeamFilter = button.dataset.team;
+          document.querySelectorAll('#avatar-team-filter button').forEach(option => { option.setAttribute('aria-pressed', String(option.dataset.team === currentAvatarTeamFilter)); });
+          saveAvatarViewState();
+          renderAvatarUsage();
+        });
         document.querySelector('#avatar-engineer-search').addEventListener('input', renderAvatarUsage);
         document.querySelector('#avatar-engineer-chart').addEventListener('click', event => {
           const reasonButton = event.target.closest('button[data-action="select-non-use-reason"]');
@@ -2386,10 +2471,10 @@
         ].forEach(([tableId, stateKey]) => {
           document.querySelector(`#${tableId}`).addEventListener('click', event => {
             const button = event.target.closest('button[data-sort-key]');
-            if (!button) return;
-            toggleSortState(turnaroundSortStates[stateKey], button.dataset.sortKey);
-            renderTurnaround();
-          });
+            if (!button) return;#loading-view .team-filter button').forEach(option => { option.setAttribute('aria-pressed', String(option.dataset.team === currentTeamFilter)); });
+      saveViewState(); renderSnapshot(); renderYearlyTable('engineers', 'engineer');
+    });
+    document.querySelector('#clear-filters').addEventListener('click', () => { document.querySelector('#name-filter').value = ''; document.querySelector('#category-filter').value = ''; currentTeamFilter = 'all'; currentOemFilter = ''; currentEngineerOemFilter = ''; document.querySelectorAll('#loading-view .team-filter
         });
     document.querySelector('#loading-view .team-filter').addEventListener('click', event => {
       const button = event.target.closest('button[data-team]'); if (!button) return;

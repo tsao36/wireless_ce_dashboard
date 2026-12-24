@@ -1438,7 +1438,7 @@ def _build_avatar_usage_payload(
     non_use_reasons = non_use_reasons or {}
     result_feedback = result_feedback or {}
     ranges = _avatar_period_ranges(as_of)
-    issues: list[dict] = []
+    issues_by_case: dict[str, dict] = {}
     for row in issue_rows:
         case_number = _normalize_avatar_case_number(row.get("case_number"))
         engineer = str(row.get("engineer") or "").strip()
@@ -1450,13 +1450,23 @@ def _build_avatar_usage_payload(
         lowered = engineer.casefold()
         if "unassigned" in lowered or lowered.startswith("sys_") or lowered.startswith("google2jira"):
             continue
-        issues.append({
-            "engineer": engineer,
-            "case_number": case_number,
-            "issue_day": issue_day,
-            "title": str(row.get("title") or "").strip(),
-            "url": str(row.get("url") or "").strip(),
-        })
+        title = str(row.get("title") or "").strip()
+        url = str(row.get("url") or "").strip()
+        existing_issue = issues_by_case.get(case_number)
+        if existing_issue is None:
+            issues_by_case[case_number] = {
+                "engineer": engineer,
+                "case_number": case_number,
+                "issue_day": issue_day,
+                "title": title,
+                "url": url,
+            }
+        else:
+            if not existing_issue["title"] and title:
+                existing_issue["title"] = title
+            if not existing_issue["url"] and url:
+                existing_issue["url"] = url
+    issues = list(issues_by_case.values())
 
     uses: list[dict] = []
     for row in use_rows:
@@ -1500,9 +1510,11 @@ def _build_avatar_usage_payload(
         used_cases: set[str] = set()
         case_techs: dict[str, set[str]] = {}
         case_modes: dict[str, set[str]] = {}
-        for row in period_uses:
+        for row in uses:
+            if row["day"] >= end_day:
+                continue
             case_number = row["case_number"]
-            if not case_number:
+            if not case_number or (row["uses"] == 0 and row["analyses"] == 0 and row["chats"] == 0):
                 continue
             used_cases.add(case_number)
             if row["technology"] and row["technology"] != "Unspecified":
@@ -1675,8 +1687,16 @@ def _build_avatar_usage_payload(
         trend.append({
             "week": start_day.isoformat(),
             "uses": sum(row["uses"] for row in week_uses),
-            "avatar_cases": len({row["case_number"] for row in week_uses if row["case_number"]}),
-            "active_users": len({row["user_name"] for row in week_uses if row["user_name"]}),
+            "avatar_cases": len({
+                row["case_number"]
+                for row in week_uses
+                if row["case_number"] and (row["uses"] > 0 or row["analyses"] > 0 or row["chats"] > 0)
+            }),
+            "active_users": len({
+                row["user_name"]
+                for row in week_uses
+                if row["user_name"] and (row["uses"] > 0 or row["analyses"] > 0 or row["chats"] > 0)
+            }),
         })
 
     return {
@@ -1813,6 +1833,68 @@ def _yearly_db_connection() -> tuple[Any, bool]:
     ), False
 
 
+def _fallback_jira_is_sw_change(row: dict[str, Any]) -> bool:
+    status = str(row.get("jira_status") or "").strip().casefold()
+    if status == "implemented":
+        return True
+    if status in {"closed", "verify"}:
+        reason = str(row.get("jira_state_reason") or "").strip().casefold()
+        return "fixed" in reason
+    return False
+
+
+def _overlay_legacy_jira_sw_change(
+    cursor: Any,
+    records: list[dict[str, Any]],
+    available_by_table: dict[str, set[str]],
+    data_table: str,
+) -> None:
+    if data_table == LEGACY_ISSUE_TABLE or not records:
+        return
+    if any(row.get("jira_is_sw_change") is True for row in records):
+        return
+
+    jira_ids: list[str] = []
+    seen: set[str] = set()
+    for row in records:
+        raw_id = row.get("jira_id") or row.get("ips_jira_id")
+        jira_id = "" if raw_id is None else str(raw_id).strip()
+        if not jira_id or jira_id.upper() == "NA":
+            continue
+        key = jira_id.casefold()
+        if key not in seen:
+            seen.add(key)
+            jira_ids.append(jira_id)
+
+    if not jira_ids:
+        return
+
+    legacy_sw_change: dict[str, bool] = {}
+    legacy_cols = available_by_table.get(LEGACY_ISSUE_TABLE, set())
+    if {"jira_id", "jira_is_sw_change"}.issubset(legacy_cols):
+        cursor.execute(
+            sql.SQL(
+                "SELECT jira_id, BOOL_OR(COALESCE(jira_is_sw_change, FALSE)) "
+                "FROM {table} WHERE jira_id = ANY(%s) GROUP BY jira_id"
+            ).format(table=sql.Identifier(LEGACY_ISSUE_TABLE)),
+            (jira_ids,),
+        )
+        for jira_id, is_sw_change in cursor.fetchall():
+            if jira_id is not None:
+                legacy_sw_change[str(jira_id).strip().casefold()] = bool(is_sw_change)
+
+    for row in records:
+        raw_id = row.get("jira_id") or row.get("ips_jira_id")
+        jira_id = "" if raw_id is None else str(raw_id).strip()
+        if not jira_id or jira_id.upper() == "NA":
+            continue
+        key = jira_id.casefold()
+        if key in legacy_sw_change:
+            row["jira_is_sw_change"] = legacy_sw_change[key]
+        else:
+            row["jira_is_sw_change"] = _fallback_jira_is_sw_change(row)
+
+
 def _load_yearly_issues(
     selected_year: int | None = None, source_table: str = FIELD_ISSUE_TABLE
 ) -> dict:
@@ -1899,6 +1981,7 @@ def _load_yearly_issues(
                     (selected_year, selected_year + 1),
                 )
                 records = [dict(zip(columns, row)) for row in cursor.fetchall()]
+                _overlay_legacy_jira_sw_change(cursor, records, available_by_table, data_table)
     finally:
         if pooled_connection:
             YEARLY_DB_POOL.putconn(connection, close=bool(connection.closed))
@@ -2225,7 +2308,10 @@ API_PAYLOAD_LOCK = threading.Lock()
 def _cached_api_payload(key: tuple, loader, force: bool = False) -> dict:
     """Serve the last payload instantly; refresh in the background once it is stale."""
     with API_PAYLOAD_LOCK:
-        entry = API_PAYLOAD_CACHE.setdefault(key, {"payload": None, "at": 0.0, "refreshing": False, "lock": threading.Lock()})
+        entry = API_PAYLOAD_CACHE.setdefault(
+            key,
+            {"payload": None, "at": 0.0, "refreshing": False, "generation": 0, "lock": threading.Lock()},
+        )
         payload = entry["payload"]
         stale = datetime.now().timestamp() - entry["at"] >= API_PAYLOAD_FRESH_SECONDS
         start_background = payload is not None and stale and not force and not entry["refreshing"]
@@ -2234,15 +2320,20 @@ def _cached_api_payload(key: tuple, loader, force: bool = False) -> dict:
 
     def refresh() -> dict:
         with entry["lock"]:
-            started = datetime.now().timestamp()
-            if not force and entry["payload"] is not None and started - entry["at"] < API_PAYLOAD_FRESH_SECONDS:
-                return entry["payload"]
+            with API_PAYLOAD_LOCK:
+                started = datetime.now().timestamp()
+                generation = entry.get("generation", 0)
+                if not force and entry["payload"] is not None and started - entry["at"] < API_PAYLOAD_FRESH_SECONDS:
+                    return entry["payload"]
             try:
                 result = loader()
-                entry.update(payload=result, at=datetime.now().timestamp())
+                with API_PAYLOAD_LOCK:
+                    if entry.get("generation", 0) == generation:
+                        entry.update(payload=result, at=datetime.now().timestamp())
                 return result
             finally:
-                entry["refreshing"] = False
+                with API_PAYLOAD_LOCK:
+                    entry["refreshing"] = False
 
     if start_background:
         threading.Thread(target=refresh, daemon=True).start()
@@ -2255,7 +2346,9 @@ def _cached_api_payload(key: tuple, loader, force: bool = False) -> dict:
 def _invalidate_api_payloads() -> None:
     with API_PAYLOAD_LOCK:
         for entry in API_PAYLOAD_CACHE.values():
+            entry["payload"] = None
             entry["at"] = 0.0
+            entry["generation"] = entry.get("generation", 0) + 1
 
 
 def _cached_team_loading(force: bool = False) -> dict:
@@ -4306,6 +4399,13 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
                     return
             else:
                 params = {key: values[0] for key, values in parse_qs(raw, keep_blank_values=True).items() if values}
+        if not from_post:
+            case_number = _normalize_avatar_case_number(params.get("ips_case_number"))
+            existing = _read_avatar_non_use_reasons().get(case_number) if case_number else None
+            if existing:
+                for field in ("note", "engineer", "issue_created", "issue_title"):
+                    if field not in params and existing.get(field):
+                        params[field] = str(existing[field])
         else:
             parsed = urlparse(self.path)
             params = {key: values[0] for key, values in parse_qs(parsed.query, keep_blank_values=True).items() if values}
@@ -4346,6 +4446,13 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
                 params = {key: values[0] for key, values in parse_qs(raw, keep_blank_values=True).items() if values}
         else:
             parsed = urlparse(self.path)
+        if not from_post:
+            case_number = _normalize_avatar_case_number(params.get("ips_case_number"))
+            existing = _read_avatar_result_feedback().get(case_number) if case_number else None
+            if existing:
+                for field in ("skill_area", "note", "technology", "use_kind", "engineer", "issue_created", "issue_title", "issue_url"):
+                    if field not in params and existing.get(field):
+                        params[field] = str(existing[field])
             params = {key: values[0] for key, values in parse_qs(parsed.query, keep_blank_values=True).items() if values}
 
         raw_code = str(params.get("feedback_code") or "").strip()

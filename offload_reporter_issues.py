@@ -446,6 +446,73 @@ def _title_expr(columns: Optional[set] = None) -> str:
     return f"COALESCE({', '.join(parts)})" if len(parts) > 1 else parts[0]
 
 
+def _jira_summary_expr(columns: set[str]) -> str:
+    if _has(columns, "jira_summary"):
+        return "COALESCE(NULLIF(NULLIF(TRIM(jira_summary::text), ''), 'NA'), '')"
+    if _has(columns, "jira_title"):
+        return "COALESCE(NULLIF(NULLIF(TRIM(jira_title::text), ''), 'NA'), '')"
+    return "''"
+
+
+def _ips_title_norm_expr(columns: set[str]) -> str:
+    if not _has(columns, "ips_title"):
+        return "''"
+    return (
+        "LOWER(REGEXP_REPLACE(TRIM("
+        "COALESCE(NULLIF(NULLIF(TRIM(ips_title::text), ''), 'NA'), '')"
+        r"), '\s+', ' ', 'g'))"
+    )
+
+
+def _jira_title_norm_expr(columns: set[str]) -> str:
+    summary = _jira_summary_expr(columns)
+    if summary == "''":
+        return "''"
+    return (
+        "LOWER(REGEXP_REPLACE(TRIM(REGEXP_REPLACE("
+        f"{summary}, "
+        r"'^\s*0*[1-9][0-9]{5,8}\s*[-–—:]\s*', ''"
+        r")), '\s+', ' ', 'g'))"
+    )
+
+
+def _jira_embedded_ips_expr(columns: set[str]) -> str:
+    summary = _jira_summary_expr(columns)
+    if summary == "''":
+        return "NULL::int"
+    return (
+        "CASE "
+        f"WHEN {summary} ~ " + r"'^\s*0*[1-9][0-9]{5,8}(\s*[-–—:_/\]\s]|$)' "
+        "THEN NULLIF(LTRIM((REGEXP_MATCH("
+        f"{summary}, " + r"'^\s*0*([1-9][0-9]{5,8})(?:\s*[-–—:_/\]\s]|$)'"
+        "))[1], '0'), '')::int "
+        "ELSE NULL END"
+    )
+
+
+def _ips_matched_by_active_jira_exists_sql(
+    row_alias: str = "normalized",
+    jira_alias: str = "n2",
+) -> str:
+    return (
+        "EXISTS ("
+        f"SELECT 1 FROM normalized {jira_alias} "
+        f"WHERE {jira_alias}.is_jira = 1 "
+        f"AND {jira_alias}.jira_id IS NOT NULL "
+        "AND ("
+        f"({row_alias}.ips_case_number IS NOT NULL "
+        f"AND {jira_alias}.jira_embedded_ips_case_number = {row_alias}.ips_case_number) "
+        "OR ("
+        f"{row_alias}.ips_norm_title <> '' "
+        f"AND {jira_alias}.jira_norm_title = {row_alias}.ips_norm_title "
+        f"AND LOWER(TRIM(COALESCE({jira_alias}.reporter::text, ''))) = "
+        f"LOWER(TRIM(COALESCE({row_alias}.reporter::text, '')))"
+        ")"
+        ")"
+        ")"
+    )
+
+
 def _jira_key_expr(columns: set[str]) -> str:
     jira_parts: List[str] = []
     if _has(columns, "jira_id"):
@@ -901,6 +968,10 @@ def _get_reporter_current_counts(
     ips_status_expr = "ips_status" if _has(columns, "ips_status") else "NULL"
     ips_sub_status_expr = "ips_sub_status" if _has(columns, "ips_sub_status") else "NULL"
     jira_status_expr = "jira_status" if _has(columns, "jira_status") else "NULL"
+    ips_norm_title_expr = _ips_title_norm_expr(columns)
+    jira_norm_title_expr = _jira_title_norm_expr(columns)
+    jira_embedded_ips_expr = _jira_embedded_ips_expr(columns)
+    ips_matched_by_jira_exists = _ips_matched_by_active_jira_exists_sql("normalized", "n2")
     normalized_filter = "TRUE" if profile_is_dashboard else _normalized_filter_expr(ips_case_num_expr, jira_id_expr)
     query = f"""
         WITH base AS (
@@ -914,6 +985,9 @@ def _get_reporter_current_counts(
                 {ips_status_expr} AS ips_status,
                 {ips_sub_status_expr} AS ips_sub_status,
                 {jira_status_expr} AS jira_status,
+                {ips_norm_title_expr} AS ips_norm_title,
+                {jira_norm_title_expr} AS jira_norm_title,
+                {jira_embedded_ips_expr} AS jira_embedded_ips_case_number,
                 {num_unpromoted_ips} AS is_unpromoted_ips,
                 {num_jira} AS is_jira,
                 {num_unpromoted_hsd} AS is_unpromoted_hsd,
@@ -950,7 +1024,11 @@ def _get_reporter_current_counts(
                             normalized.ips_case_number,
                             normalized.jira_id,
                             normalized.hsd_id,
-                            normalized.is_unpromoted_ips,
+                            CASE
+                                WHEN normalized.is_unpromoted_ips = 1
+                                 AND NOT {ips_matched_by_jira_exists}
+                                THEN 1 ELSE 0
+                            END AS is_unpromoted_ips,
                             normalized.is_jira,
                             CASE
                                 WHEN normalized.is_unpromoted_hsd = 1
@@ -977,8 +1055,16 @@ def _get_reporter_current_counts(
                                 THEN 1 ELSE 0
                             END AS is_stale_hsd,
                             normalized.is_promoted_ips,
-                            normalized.is_close_pending,
-                            normalized.is_stale,
+                            CASE
+                                WHEN normalized.is_close_pending = 1
+                                 AND NOT {ips_matched_by_jira_exists}
+                                THEN 1 ELSE 0
+                            END AS is_close_pending,
+                            CASE
+                                WHEN normalized.is_stale = 1
+                                 AND NOT {ips_matched_by_jira_exists}
+                                THEN 1 ELSE 0
+                            END AS is_stale,
                             normalized.is_stale_promoted
                         FROM normalized
                 )
@@ -1222,6 +1308,10 @@ def _get_reporter_current_breakdown(
     ips_status_expr = "ips_status" if _has(columns, "ips_status") else "NULL"
     ips_sub_status_expr = "ips_sub_status" if _has(columns, "ips_sub_status") else "NULL"
     jira_status_expr = "jira_status" if _has(columns, "jira_status") else "NULL"
+    ips_norm_title_expr = _ips_title_norm_expr(columns)
+    jira_norm_title_expr = _jira_title_norm_expr(columns)
+    jira_embedded_ips_expr = _jira_embedded_ips_expr(columns)
+    ips_matched_by_jira_exists = _ips_matched_by_active_jira_exists_sql("normalized", "n2")
     normalized_filter = "TRUE" if profile_is_dashboard else _normalized_filter_expr(ips_case_num_expr, jira_id_expr)
     query = f"""
         WITH base AS (
@@ -1235,6 +1325,9 @@ def _get_reporter_current_breakdown(
                 {ips_status_expr} AS ips_status,
                 {ips_sub_status_expr} AS ips_sub_status,
                 {jira_status_expr} AS jira_status,
+                {ips_norm_title_expr} AS ips_norm_title,
+                {jira_norm_title_expr} AS jira_norm_title,
+                {jira_embedded_ips_expr} AS jira_embedded_ips_case_number,
                 {num_unpromoted_ips} AS is_unpromoted_ips,
                 {num_jira} AS is_jira,
                 {num_unpromoted_hsd} AS is_unpromoted_hsd,
@@ -1271,7 +1364,11 @@ def _get_reporter_current_breakdown(
                             normalized.ips_case_number,
                             normalized.jira_id,
                             normalized.hsd_id,
-                            normalized.is_unpromoted_ips,
+                            CASE
+                                WHEN normalized.is_unpromoted_ips = 1
+                                 AND NOT {ips_matched_by_jira_exists}
+                                THEN 1 ELSE 0
+                            END AS is_unpromoted_ips,
                             normalized.is_jira,
                             CASE
                                 WHEN normalized.is_unpromoted_hsd = 1
@@ -1298,8 +1395,16 @@ def _get_reporter_current_breakdown(
                                 THEN 1 ELSE 0
                             END AS is_stale_hsd,
                             normalized.is_promoted_ips,
-                            normalized.is_close_pending,
-                            normalized.is_stale,
+                            CASE
+                                WHEN normalized.is_close_pending = 1
+                                 AND NOT {ips_matched_by_jira_exists}
+                                THEN 1 ELSE 0
+                            END AS is_close_pending,
+                            CASE
+                                WHEN normalized.is_stale = 1
+                                 AND NOT {ips_matched_by_jira_exists}
+                                THEN 1 ELSE 0
+                            END AS is_stale,
                             normalized.is_stale_promoted
                         FROM normalized
                 )
@@ -2487,6 +2592,10 @@ def _get_unpromoted_ips_rows_for_weighting(
         if _has(columns, name)
     ]
     field_issue_expr = f"({' OR '.join(field_issue_parts)})" if field_issue_parts else "FALSE"
+    ips_norm_title_expr = _ips_title_norm_expr(columns)
+    jira_norm_title_expr = _jira_title_norm_expr(columns)
+    jira_embedded_ips_expr = _jira_embedded_ips_expr(columns)
+    ips_matched_by_jira_exists = _ips_matched_by_active_jira_exists_sql("normalized", "n2")
 
     valid_ips_select = f"""
         SELECT
@@ -2511,6 +2620,7 @@ def _get_unpromoted_ips_rows_for_weighting(
         FROM normalized
         WHERE reporter IS NOT NULL
           AND is_unpromoted_ips
+          AND NOT {ips_matched_by_jira_exists}
                     AND (COALESCE(is_stale, FALSE) = FALSE OR ({'TRUE' if include_stale_linked else 'FALSE'} AND cardinality(ips_hsd_ids) > 0))
                     AND COALESCE(is_close_pending, FALSE) = FALSE
           AND ips_case_number IS NOT NULL
@@ -2606,6 +2716,9 @@ def _get_unpromoted_ips_rows_for_weighting(
                 {ips_sub_status_raw_expr} AS ips_sub_status,
                 {jira_status_expr} AS jira_status,
                 {jira_assignee_expr} AS jira_assignee,
+                {ips_norm_title_expr} AS ips_norm_title,
+                {jira_norm_title_expr} AS jira_norm_title,
+                {jira_embedded_ips_expr} AS jira_embedded_ips_case_number,
                 {jira_external_assignee_expr} AS jira_external_assignee,
                 {hsd_status_reason_expr} AS hsd_status_reason,
                 {hsd_id_expr} AS hsd_id,
@@ -2722,10 +2835,9 @@ def _build_weighted_summary(
     active_weight_rows = [
         row
         for row in weight_rows
-        if str(row.get("source_type") or "").lower() in {"valid_ips", "jira"}
+        if str(row.get("source_type") or "").lower() in {"valid_ips", "jira", "hsd"}
         and not bool(row.get("is_stale")) and not bool(row.get("is_close_pending"))
     ]
-    active_hsd_rows = [row for row in weight_rows if str(row.get("source_type") or "").lower() == "hsd"]
     classified = classify_and_weight_rows(
         active_weight_rows,
         model_bundle=model_bundle,
@@ -2739,6 +2851,7 @@ def _build_weighted_summary(
 
     weighted_uips_by_reporter: Dict[str, float] = {}
     weighted_jira_by_reporter: Dict[str, float] = {}
+    weighted_hsd_by_reporter: Dict[str, float] = {}
     for row in classified:
         reporter = _normalize_reporter(str(row.get("reporter") or ""))
         if not reporter:
@@ -2747,18 +2860,20 @@ def _build_weighted_summary(
         issue_weight = float(row.get("issue_weight") or 0.0)
         if source_type == "jira":
             weighted_jira_by_reporter[reporter] = weighted_jira_by_reporter.get(reporter, 0.0) + issue_weight
+        elif source_type == "hsd":
+            weighted_hsd_by_reporter[reporter] = weighted_hsd_by_reporter.get(reporter, 0.0) + issue_weight
         else:
             weighted_uips_by_reporter[reporter] = weighted_uips_by_reporter.get(reporter, 0.0) + issue_weight
 
     # Category columns represent active classified issues only: valid IPS rows
-    # already exclude stale/close-pending items, while Jira rows are active queue items.
+    # already exclude stale/close-pending items, while Jira and HSD rows are active queue items.
     category_counts: Dict[Tuple[str, str, str], int] = {}
     for row in classified:
         reporter = _normalize_reporter(str(row.get("reporter") or ""))
         if not reporter:
             continue
         source_type = str(row.get("source_type") or "").strip().lower()
-        if source_type not in {"valid_ips", "jira"}:
+        if source_type not in {"valid_ips", "jira", "hsd"}:
             continue
         category = str(row.get("predicted_human_category") or "Uncategorized").strip() or "Uncategorized"
         technology = str(row.get("technology") or "Unknown").strip() or "Unknown"
@@ -2798,16 +2913,14 @@ def _build_weighted_summary(
         created_value = row.get("created")
         created = created_value.isoformat()[:10] if hasattr(created_value, "isoformat") else str(created_value or "")[:10]
         source_type = str(row.get("source_type") or "")
-        category = str(row.get("predicted_human_category") or "").strip()
-        if not category:
-            category = "HSD (not categorized)" if source_type == "hsd" else "Uncategorized"
+        category = str(row.get("predicted_human_category") or "").strip() or "Uncategorized"
         issue_details.setdefault(reporter, []).append({
             "source_type": source_type,
             "category": category,
             "category_method": str(row.get("category_method") or ""),
             "category_reason": str(row.get("category_reason") or ""),
             "category_confidence": row.get("category_confidence"),
-            "issue_weight": None if row.get("is_stale") else (1.0 if source_type == "hsd" else float(row.get("issue_weight") or 0.0)),
+            "issue_weight": None if row.get("is_stale") else float(row.get("issue_weight") or 0.0),
             "is_stale": bool(row.get("is_stale")),
             "ips_case_number": str(row.get("ips_case_number") or "").strip(),
             "technology": str(row.get("technology") or "").strip(),
@@ -2824,8 +2937,6 @@ def _build_weighted_summary(
         })
 
     for row in classified:
-        add_issue_detail(row)
-    for row in active_hsd_rows:
         add_issue_detail(row)
     for row in weight_rows:
         if row.get("source_type") == "valid_ips" and row.get("is_stale"):
@@ -2849,10 +2960,12 @@ def _build_weighted_summary(
         raw_hsd = float(row.get("num_unpromoted_hsd") or 0.0)
         raw_stale_hsd = float(row.get("num_stale_hsd") or 0.0)
         active_hsd = max(0.0, raw_hsd - raw_stale_hsd)
-        weighted_current = active_hsd + weighted_uips + weighted_jira
+        weighted_hsd = weighted_hsd_by_reporter.get(reporter, active_hsd)
+        weighted_current = weighted_hsd + weighted_uips + weighted_jira
         result[reporter] = {
             "weighted_unpromoted_ips": round(weighted_uips, 2),
             "weighted_jira": round(weighted_jira, 2),
+            "weighted_hsd": round(weighted_hsd, 2),
             "weighted_current_issue_count": round(weighted_current, 2),
         }
     return result, category_rows, issue_details

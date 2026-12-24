@@ -510,6 +510,64 @@ class AvatarUsageTests(unittest.TestCase):
             self.assertEqual(one_click_partial["entry"]["feedback_code"], "partial")
             self.assertEqual(one_click_partial["entry"]["failure_reason_code"], "")
 
+    def test_usage_deduplicates_cases_handles_boundary_uses_and_ignores_zero_activity(self):
+        payload = _build_avatar_usage_payload(
+            issue_rows=[
+                # Current owner in ips_jira_bugs_v2 (appears first) without URL
+                {"engineer": "Alex Example", "case_number": 501, "issue_day": date(2026, 12, 14), "title": "Roam drop"},
+                # Legacy duplicate in ips_jira_bugs under previous owner with URL
+                {
+                    "engineer": "Beth Example",
+                    "case_number": 501,
+                    "issue_day": date(2026, 12, 10),
+                    "title": "Old title",
+                    "url": "https://intel.lightning.force.com/case/501",
+                },
+                # Case with only zero-activity telemetry row
+                {"engineer": "Alex Example", "case_number": 502, "issue_day": date(2026, 12, 15), "title": "Zero use"},
+            ],
+            use_rows=[
+                # Logged on Sunday UTC before Monday Dec 14 week start
+                {
+                    "day": date(2026, 12, 13),
+                    "user_name": "alex",
+                    "case_nbr": "000501",
+                    "use_kind": "analysis",
+                    "technology": "wifi",
+                    "uses": 1,
+                    "analyses": 1,
+                    "chats": 0,
+                },
+                # Zero-activity row should not mark case 502 as used
+                {
+                    "day": date(2026, 12, 15),
+                    "user_name": "alex",
+                    "case_nbr": "000502",
+                    "use_kind": "analysis",
+                    "technology": "wifi",
+                    "uses": 0,
+                    "analyses": 0,
+                    "chats": 0,
+                },
+            ],
+            feedback_rows=[],
+            as_of=date(2026, 12, 16),
+        )
+        week = payload["periods"]["week"]
+        # Only Alex owns 501 and 502; Beth should not appear as a duplicate owner.
+        self.assertEqual([row["engineer"] for row in week["engineers"]], ["Alex Example"])
+        self.assertEqual(week["total_issues"], 2)
+        self.assertEqual(week["avatar_issues"], 1)
+        self.assertEqual(week["adoption_rate"], 50.0)
+        issues_by_id = {row["ips_case_number"]: row for row in week["engineers"][0]["issues"]}
+        self.assertTrue(issues_by_id["501"]["used_avatar"])
+        self.assertEqual(issues_by_id["501"]["url"], "https://intel.lightning.force.com/case/501")
+        self.assertFalse(issues_by_id["502"]["used_avatar"])
+        # Zero-activity row should not count toward weekly trend avatar_cases.
+        current_week_trend = payload["trend"][-1]
+        self.assertEqual(current_week_trend["avatar_cases"], 0)
+        self.assertEqual(current_week_trend["active_users"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()
