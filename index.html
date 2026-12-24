@@ -719,11 +719,11 @@
       sessionStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify(savedViewState));
     }
     function saveYearlyViewState() {
-     
+      savedViewState = { ...savedViewState, yearlyYear: document.querySelector('#yearly-year').value, yearlySearch: document.querySelector('#yearly-search').value, yearlyTeam: currentYearlyTeamFilter, yearlyEngineerSort: yearlySortStates.engineer.key, yearlyCustomerSort: yearlySortStates.customer.key };
+      sessionStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify(savedViewState));
+    }
     function saveAvatarViewState() {
       savedViewState = { ...savedViewState, avatarTeam: currentAvatarTeamFilter };
-      sessionStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify(savedViewState));
-    } savedViewState = { ...savedViewState, yearlyYear: document.querySelector('#yearly-year').value, yearlySearch: document.querySelector('#yearly-search').value, yearlyTeam: currentYearlyTeamFilter, yearlyEngineerSort: yearlySortStates.engineer.key, yearlyCustomerSort: yearlySortStates.customer.key };
       sessionStorage.setItem(FILTER_STORAGE_KEY, JSON.stringify(savedViewState));
     }
     function sortHeader(label, key, state) {
@@ -2471,18 +2471,18 @@
         ].forEach(([tableId, stateKey]) => {
           document.querySelector(`#${tableId}`).addEventListener('click', event => {
             const button = event.target.closest('button[data-sort-key]');
-            if (!button) return;#loading-view .team-filter button').forEach(option => { option.setAttribute('aria-pressed', String(option.dataset.team === currentTeamFilter)); });
-      saveViewState(); renderSnapshot(); renderYearlyTable('engineers', 'engineer');
-    });
-    document.querySelector('#clear-filters').addEventListener('click', () => { document.querySelector('#name-filter').value = ''; document.querySelector('#category-filter').value = ''; currentTeamFilter = 'all'; currentOemFilter = ''; currentEngineerOemFilter = ''; document.querySelectorAll('#loading-view .team-filter
+            if (!button) return;
+            toggleSortState(turnaroundSortStates[stateKey], button.dataset.sortKey);
+            renderTurnaround();
+          });
         });
     document.querySelector('#loading-view .team-filter').addEventListener('click', event => {
       const button = event.target.closest('button[data-team]'); if (!button) return;
       currentTeamFilter = button.dataset.team;
-      document.querySelectorAll('.team-filter:not(#yearly-team-filter) button').forEach(option => { option.setAttribute('aria-pressed', String(option.dataset.team === currentTeamFilter)); });
+      document.querySelectorAll('#loading-view .team-filter button').forEach(option => { option.setAttribute('aria-pressed', String(option.dataset.team === currentTeamFilter)); });
       saveViewState(); renderSnapshot(); renderYearlyTable('engineers', 'engineer');
     });
-    document.querySelector('#clear-filters').addEventListener('click', () => { document.querySelector('#name-filter').value = ''; document.querySelector('#category-filter').value = ''; currentTeamFilter = 'all'; currentOemFilter = ''; currentEngineerOemFilter = ''; document.querySelectorAll('.team-filter:not(#yearly-team-filter) button').forEach(button => { button.setAttribute('aria-pressed', String(button.dataset.team === 'all')); }); saveViewState(); renderSnapshot(); document.querySelector('#name-filter').focus(); });
+    document.querySelector('#clear-filters').addEventListener('click', () => { document.querySelector('#name-filter').value = ''; document.querySelector('#category-filter').value = ''; currentTeamFilter = 'all'; currentOemFilter = ''; currentEngineerOemFilter = ''; document.querySelectorAll('#loading-view .team-filter button').forEach(button => { button.setAttribute('aria-pressed', String(button.dataset.team === 'all')); }); saveViewState(); renderSnapshot(); document.querySelector('#name-filter').focus(); });
     runButton.addEventListener('click', runBatch);
     document.querySelector('#show-weights').addEventListener('click', showWeights);
     document.querySelector('#close-weights').addEventListener('click', () => document.querySelector('#weights-modal').close());
