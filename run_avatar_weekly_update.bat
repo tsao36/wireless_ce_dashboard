@@ -1,9 +1,10 @@
 @echo off
 setlocal
 
-rem Task Scheduler entry point: sends the weekly AVATAR usage & feedback quality update email.
-rem SMTP settings come from .env in this folder.
-rem Extra arguments are passed through, e.g. --dry-run or --to-override you@intel.com
+rem Task Scheduler entry point: runs every Sunday to analyze weekly AVATAR telemetry with AI
+rem and email a weekly briefing on who needs to do what to improve AVATAR quality.
+rem SMTP and GNAI AI settings come from .env in this folder.
+rem Extra arguments are passed through, e.g. --dry-run, --no-ai, or --to-override you@intel.com
 
 set "SCRIPT_DIR=%~dp0"
 cd /d "%SCRIPT_DIR%" || (

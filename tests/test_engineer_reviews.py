@@ -167,14 +167,14 @@ class ReviewWorkspaceTests(unittest.TestCase):
         self.assertEqual(self.store.read("Sam Hsu")["reviews"], [])
         self.assertEqual(self.store.read("Timdaway Lai")["reviews"][0]["goals"][0].get("current"), "")
 
-    def test_blocker_validation_and_token_access(self):
+    def test_blocker_validation_and_password_access(self):
         state, task = self.task()
         with self.assertRaisesRegex(ValueError, "blocker"):
             self.store.save_task("Timdaway Lai", {**task, "status": "blocked"}, state["revision"])
-        with patch.dict(os.environ, {"CFE_REVIEW_ACCESS_TOKEN": "test-manager-token"}):
+        with patch.dict(os.environ, {"CFE_REVIEW_PASSWORD": "test-manager-password"}):
             self.assertFalse(self.store.authorized(""))
             self.assertFalse(self.store.authorized("wrong"))
-            self.assertTrue(self.store.authorized("test-manager-token"))
+            self.assertTrue(self.store.authorized("test-manager-password"))
 
 
 class ReviewApiTests(ReviewWorkspaceTests):
@@ -184,7 +184,7 @@ class ReviewApiTests(ReviewWorkspaceTests):
         self.dashboard = dashboard
         self.patches = [patch.object(dashboard, "_review_workspace", return_value=self.store),
                         patch.object(dashboard, "REVIEW_DATA_PATH", self.store.directory),
-                        patch.dict(os.environ, {"CFE_REVIEW_ACCESS_TOKEN": "test-manager-token"}),
+                        patch.dict(os.environ, {"CFE_REVIEW_PASSWORD": "test-manager-password"}),
                         patch.object(dashboard, "_load_test_team_loading", return_value={"rows": []})]
         for item in self.patches:
             item.start()
@@ -200,8 +200,8 @@ class ReviewApiTests(ReviewWorkspaceTests):
         self.server.server_close()
         self.thread.join()
 
-    def request(self, path, payload=None, token="test-manager-token", extra=None):
-        headers = {"Authorization": f"Bearer {token}", **(extra or {})}
+    def request(self, path, payload=None, password="test-manager-password", extra=None):
+        headers = {"Authorization": f"Bearer {password}", **(extra or {})}
         body = None
         if payload is not None:
             headers["Content-Type"] = "application/json"
@@ -215,7 +215,7 @@ class ReviewApiTests(ReviewWorkspaceTests):
 
     def test_api_requires_access_and_rejects_cross_origin(self):
         path = "/api/engineer-review?engineer=Timdaway%20Lai"
-        self.assertEqual(self.request(path, token="")[0], 401)
+        self.assertEqual(self.request(path, password="")[0], 401)
         self.assertEqual(self.request(path, extra={"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"})[0], 403)
         status, state = self.request(path)
         self.assertEqual(status, 200)

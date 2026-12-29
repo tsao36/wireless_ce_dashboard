@@ -7,27 +7,27 @@ name-generated radar and morale claim have been removed.
 
 ## Manager Access
 
-Use HTTPS on the client-facing IIS site. All review APIs require a bearer token
-and reject cross-origin browser requests. Set `CFE_REVIEW_ACCESS_TOKEN` in the
-server environment or `.env` before restarting the backend. Do not commit the
-token or put it in a URL. Enter it directly into the page's **Unlock reviews**
+Use HTTPS on the client-facing IIS site. All review APIs require the manager
+password and reject cross-origin browser requests. Set `CFE_REVIEW_PASSWORD` in
+the server environment or `.env` before restarting the backend. Do not commit the
+password or put it in a URL. Enter it directly into the page's **Unlock reviews**
 password field; the browser holds it in memory only, not local/session storage.
 
 If the environment variable is absent, the first authentication attempt generates
-`.engineer_reviews/access-token` on the server. An administrator can open that
-file locally and distribute the token securely to authorized reviewers. Tokens
-are never returned through an API. **Lock reviews** clears the token, forms, and
-loaded private records from the page. Rotate access by replacing the configured
-token or deleting the generated token file while the backend is stopped.
+`.engineer_reviews/access-password` on the server. An administrator can open that
+file locally and distribute the password securely to authorized reviewers.
+Passwords are never returned through an API. **Lock reviews** clears the password,
+forms, and loaded private records from the page. Rotate access by replacing the
+configured password or deleting the generated password file while the backend is stopped.
 
 This is a shared review-manager credential, not individual SSO or per-engineer
 authorization. Audit records identify the role as `review-manager`. Only give
-the token to people authorized to review the entire team. For individual actor
+the password to people authorized to review the entire team. For individual actor
 attribution, integrate organizational SSO before wider deployment.
 
 Restrict the `.engineer_reviews` directory with Windows ACLs to the dashboard
 service account and approved administrators. It contains private notes, a SQLite
-database, the generated token, and source-workbook backups. It is ignored by Git
+database, the generated password, and source-workbook backups. It is ignored by Git
 and blocked by both the Python static handler and IIS. Do not publish backups
 through another file server. Files are not encrypted at rest by the application.
 

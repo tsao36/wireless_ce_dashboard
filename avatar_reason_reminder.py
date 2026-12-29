@@ -126,7 +126,7 @@ def build_message(
     clean_base = base_url.rstrip("/")
     submit_url = f"{clean_base}/api/avatar-non-use-reason-submit"
     result_submit_url = f"{clean_base}/api/avatar-result-feedback-submit"
-    dashboard_url = f"{clean_base}/index.html"
+    dashboard_url = f"{clean_base}/index.html?{urlencode({'view': 'avatar', 'period': period, 'engineer': engineer})}"
     shown = issues[:max_issues]
     hidden = len(issues) - len(shown)
     used_list = list(unrated_used_issues or [])
@@ -146,7 +146,7 @@ def build_message(
         "",
         f"AVATAR feedback reminder (every 2 days): in this {period} you have {' and '.join(summary_parts)}.",
         "Click any link below to submit your feedback directly — no need to open the dashboard.",
-        f"Dashboard: {dashboard_url}",
+        f"Or open your pending feedback list in the dashboard (opens straight to your highlighted issues): {dashboard_url}",
         "",
     ]
     if shown:
@@ -308,7 +308,8 @@ def build_message(
         f"<p>Hi {html.escape(engineer)},</p>"
         f"<p>AVATAR feedback reminder (every 2 days): in this {html.escape(period)} you have <strong>{html.escape(' and '.join(summary_parts))}</strong>.</p>"
         "<p>Click any button below an issue to <strong>save your feedback immediately</strong> — no need to navigate the dashboard website (you can optionally add a skill or note on the confirmation page).</p>"
-        f"<p><a href=\"{html.escape(dashboard_url)}\" style='font-weight:700;color:#0873B9'>Open AVATAR Usage Dashboard</a></p>"
+        f"<p><a href=\"{html.escape(dashboard_url)}\" style='font-weight:700;color:#0873B9'>Open AVATAR Usage Dashboard</a>"
+        "<br><span style='font-size:12px;color:#4F5D70'>Opens straight to your IPS issues, with the ones that still need feedback highlighted at the top.</span></p>"
         f"{''.join(sections_html)}"
         "<p style='margin-top:16px;color:#4F5D70'>Your feedback helps us improve AVATAR and add missing <code>skill.md</code> coverage. Thank you!</p>"
         "</body></html>"

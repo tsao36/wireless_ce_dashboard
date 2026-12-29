@@ -2,11 +2,11 @@ param(
     [ValidatePattern("^([01]\d|2[0-3]):[0-5]\d$")]
     [string]$Time = "09:00",
     [ValidateSet("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")]
-    [string]$DayOfWeek = "Monday"
+    [string]$DayOfWeek = "Sunday"
 )
 
 $ErrorActionPreference = "Stop"
-$TaskName = "Wireless CE AVATAR Weekly Update"
+$TaskName = "Wireless CE AVATAR Weekly Briefing"
 $ScriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Action = New-ScheduledTaskAction -Execute (Join-Path $ScriptRoot "run_avatar_weekly_update.bat") `
     -WorkingDirectory $ScriptRoot

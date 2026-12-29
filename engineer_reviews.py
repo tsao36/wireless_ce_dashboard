@@ -148,17 +148,17 @@ class ReviewWorkspace:
         with closing(sqlite3.connect(self.database)) as connection, connection:
             connection.execute("CREATE TABLE IF NOT EXISTS records (id TEXT PRIMARY KEY, kind TEXT NOT NULL, engineer TEXT NOT NULL, version INTEGER NOT NULL, payload TEXT NOT NULL)")
 
-    def authorized(self, token: str) -> bool:
-        expected = os.environ.get("CFE_REVIEW_ACCESS_TOKEN", "").strip()
+    def authorized(self, password: str) -> bool:
+        expected = os.environ.get("CFE_REVIEW_PASSWORD", "").strip()
         if not expected:
-            path = self.directory / "access-token"
+            path = self.directory / "access-password"
             with LOCK:
                 if not path.exists():
                     with path.open("x", encoding="utf-8") as handle:
                         handle.write(secrets.token_urlsafe(36))
                     path.chmod(0o600)
                 expected = path.read_text(encoding="utf-8").strip()
-        return bool(token) and hmac.compare_digest(token.encode(), expected.encode())
+        return bool(password) and hmac.compare_digest(password.encode(), expected.encode())
 
     def _open(self):
         path = self.source()

@@ -103,6 +103,16 @@ def _clean_id(value):
     return "" if text.casefold() in {"", "na", "n/a", "none", "null"} else text
 
 
+def _engineer_key(value):
+    key = " ".join(str(value).strip().lower().split())
+    return {
+        "jack lee": "jackx lee", "steven chen": "steven1 chen", "steven": "steven1 chen",
+        "bingyue": "bingyue sun", "zou juan": "juan zou", "timdaway": "timdaway lai",
+        "kj": "kj fang", "brenton": "brenton wu", "wesley": "wesley kuo",
+        "yu-wei": "yu-wei chen", "henry su": "henryx su", "sam": "sam hsu",
+    }.get(key, key)
+
+
 def _canonical_issue_key(item):
     jira_id = _clean_id(item.get("jira_id")).upper()
     if jira_id:
@@ -457,6 +467,57 @@ def load_feedback_summary(store_path=STORE_PATH, *, now=None):
     unique_issue_keys = {key for key, _ in latest_by_issue_and_code}
     latest_responded_at = deduped_entries[0]["responded_at"] if deduped_entries else ""
 
+    responded_canonical = set()
+    responded_jira = set()
+    responded_ips = set()
+    responded_hsd = set()
+    for entry in deduped_entries:
+        canonical_key = _canonical_issue_key(entry)
+        if canonical_key:
+            responded_canonical.add(canonical_key)
+        if entry.get("jira_id"):
+            responded_jira.add(str(entry["jira_id"]).upper())
+        if entry.get("ips_case_number"):
+            responded_ips.add(str(entry["ips_case_number"]))
+        if entry.get("hsd_id"):
+            responded_hsd.add(str(entry["hsd_id"]))
+
+    notification_counts = {}
+    for invitation in invitations:
+        review_code = str(invitation.get("review_code") or "").strip()
+        if review_code not in CHOICES:
+            continue
+        owners = set()
+        unresolved_keys = set()
+        for finding in invitation.get("findings") or []:
+            if not isinstance(finding, dict):
+                continue
+            owner = str(finding.get("owner") or "").strip()
+            if owner:
+                owners.add(owner)
+            canonical_key = _canonical_issue_key(finding)
+            if not canonical_key:
+                continue
+            jira_id = _clean_id(finding.get("jira_id")).upper()
+            ips_case = _clean_id(finding.get("ips_case_number"))
+            hsd_id = _clean_id(finding.get("hsd_id"))
+            if (
+                canonical_key not in responded_canonical
+                and (not jira_id or jira_id not in responded_jira)
+                and (not ips_case or ips_case not in responded_ips)
+                and (not hsd_id or hsd_id not in responded_hsd)
+            ):
+                unresolved_keys.add(canonical_key)
+        for owner in owners:
+            if unresolved_keys:
+                key = _engineer_key(owner)
+                notification_counts[key] = notification_counts.get(key, 0) + len(unresolved_keys)
+
+    notification_by_engineer = {
+        key: {"engineer": key, "sent_without_response": count}
+        for key, count in sorted(notification_counts.items())
+    }
+
     return {
         "summary": {
             "total_responses": len(raw_responses),
@@ -466,6 +527,7 @@ def load_feedback_summary(store_path=STORE_PATH, *, now=None):
             "invitations_total": len(invited_all),
             "old_active_invited": len(invited_old_active),
             "no_reply_excluded_count": no_reply_exclusions["count"],
+            "notification_by_engineer": notification_by_engineer,
             "top_reason": top_reason,
             "latest_responded_at": latest_responded_at,
         },

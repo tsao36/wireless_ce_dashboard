@@ -263,6 +263,10 @@
     .avatar-engineer-issues-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:6px 14px; margin:0; padding:0; list-style:none; }
     .avatar-engineer-issue { min-width:0; padding:7px 0; border-bottom:1px solid #d8dce4; }
     .avatar-engineer-issue:last-child { border-bottom:0; }
+    .avatar-engineer-issue.needs-feedback { margin:0 -8px; padding:7px 8px; border-left:4px solid #F5A623; background:#FFF8E6; }
+    .avatar-feedback-callout { margin:0 0 10px; padding:9px 12px; border:1px solid #F5C66B; border-radius:6px; background:#FFF4D9; color:#3D2F00; font-size:12px; line-height:1.45; }
+    .avatar-feedback-callout.done { border-color:#9FD3A8; background:#EAF7EC; color:#1E4D27; }
+    .avatar-feedback-callout strong { font-weight:800; }
     .avatar-engineer-issue-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
     .avatar-engineer-issue-head a,.avatar-engineer-issue-head strong { min-width:0; color:var(--ink); font-size:12px; overflow-wrap:anywhere; }
     .avatar-issue-actions { display:inline-flex; align-items:center; gap:5px; flex:0 0 auto; }
@@ -335,6 +339,35 @@
     .avatar-reason-stats-table tfoot td { padding:9px 12px; border-top:2px solid var(--deep); background:#E8EEF1; font-weight:700; }
     .avatar-reason-stats-table tfoot tr.unexplained-row td { border-top:1px solid #c9d2dc; background:#FAF9F3; color:var(--muted); font-weight:600; }
     .avatar-reason-notes { color:var(--muted); font-size:11px; line-height:1.4; max-width:320px; overflow-wrap:anywhere; }
+    .avatar-weekly-briefing-section { border-bottom:1px solid var(--line); }
+    .avatar-briefing-head-right { display:inline-flex; align-items:center; gap:10px; flex-wrap:wrap; justify-content:flex-end; }
+    .avatar-briefing-lang-btn { padding:4px 10px; border:1px solid #0873B9; border-radius:4px; color:#0873B9; background:#fff; font:700 11px "Segoe UI",Tahoma,sans-serif; cursor:pointer; white-space:nowrap; }
+    .avatar-briefing-lang-btn:hover,.avatar-briefing-lang-btn:focus-visible { color:#fff; background:#0873B9; outline:2px solid rgba(8,115,185,.25); outline-offset:1px; }
+    .avatar-briefing-lang-btn[aria-pressed="true"] { color:#fff; background:#0873B9; }
+    .avatar-briefing-diagnosis { margin:0 0 14px; padding:12px 15px; border-left:4px solid #0873B9; border-radius:4px; background:#F0F6FC; }
+    .avatar-briefing-kicker { color:#0873B9; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.04em; }
+    .avatar-briefing-headline { margin:4px 0 6px; color:var(--deep); font-size:15px; font-weight:700; line-height:1.35; }
+    .avatar-briefing-summary { margin:0; color:#1E293B; font-size:13px; line-height:1.5; }
+    .avatar-briefing-subhead { margin:14px 0 8px; color:var(--deep); font-size:14px; font-weight:700; }
+    .avatar-briefing-badges { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
+    .avatar-briefing-badge { display:inline-block; padding:2px 6px; border-radius:3px; font-size:10px; font-weight:700; white-space:nowrap; }
+    .avatar-briefing-badge.prio-high { background:#FDE2E1; color:#9B1C1C; }
+    .avatar-briefing-badge.prio-medium { background:#FEF3C7; color:#92400E; }
+    .avatar-briefing-badge.prio-low { background:#E0F2FE; color:#075985; }
+    .avatar-briefing-badge.cat { background:#EEF2F7; color:#334155; font-weight:600; }
+    .avatar-briefing-badge.status-needs_fix { background:#FDE2E1; color:#9B1C1C; }
+    .avatar-briefing-badge.status-monitor { background:#FEF3C7; color:#92400E; }
+    .avatar-briefing-badge.status-working_well { background:#D6EEE8; color:#0E5A47; }
+    .avatar-briefing-impact { margin-top:4px; color:#0E5A47; font-size:11px; line-height:1.35; }
+    .avatar-briefing-evidence { color:var(--muted); font-size:12px; line-height:1.4; }
+    .avatar-briefing-split { display:grid; grid-template-columns:repeat(auto-fit,minmax(280px,1fr)); gap:12px; margin-top:14px; }
+    .avatar-briefing-box { padding:11px 14px; border-radius:4px; font-size:12px; line-height:1.5; }
+    .avatar-briefing-box.gaps { background:#FFF8F1; border:1px solid #F3D5B5; color:#334155; }
+    .avatar-briefing-box.gaps h4 { margin:0 0 6px; color:#9A470A; font-size:13px; }
+    .avatar-briefing-box.bright { background:#ECF9F5; border:1px solid #B7E4D8; color:#1E293B; }
+    .avatar-briefing-box.bright h4 { margin:0 0 6px; color:#0E5A47; font-size:13px; }
+    .avatar-briefing-box ul { margin:0; padding-left:18px; }
+    .avatar-briefing-box li { margin-bottom:4px; }
     .avatar-empty { padding:28px 0; color:var(--muted); font-size:13px; text-align:center; }
     .engineer-status-panel { overflow:hidden; }
     .engineer-status-panel iframe { display:block; width:100%; height:calc(100vh - 190px); min-height:620px; border:0; background:#120805; }
@@ -522,6 +555,16 @@
         <div class="avatar-stat"><span>Active users</span><strong id="avatar-active-users">-</strong><small>Unique accounts in period</small></div>
       </div>
       <p class="avatar-definition" id="avatar-definition"></p>
+      <section class="avatar-section avatar-weekly-briefing-section" id="avatar-weekly-briefing-section" aria-labelledby="avatar-weekly-briefing-title">
+        <div class="avatar-section-head">
+          <h3 id="avatar-weekly-briefing-title">Weekly AVATAR AI Briefing</h3>
+          <div class="avatar-briefing-head-right">
+            <span id="avatar-weekly-briefing-meta">Latest weekly report</span>
+            <button class="avatar-briefing-lang-btn" id="avatar-briefing-lang-toggle" type="button" aria-pressed="false" title="Switch between English and Traditional Chinese">中文</button>
+          </div>
+        </div>
+        <div id="avatar-weekly-briefing-body"></div>
+      </section>
       <div class="avatar-grid">
         <section class="avatar-section" aria-labelledby="avatar-engineer-title"><div class="avatar-section-head"><h3 id="avatar-engineer-title">Engineer adoption</h3><span id="avatar-engineer-caption">Issues created in period</span></div><div class="avatar-chart-legend" aria-label="Adoption legend"><span><i class="avatar-swatch used" aria-hidden="true"></i>Used AVATAR</span><span><i class="avatar-swatch" aria-hidden="true"></i>No AVATAR activity</span></div><div class="avatar-engineer-chart" id="avatar-engineer-chart" role="img" aria-label="IPS cases with and without AVATAR use by engineer"></div></section>
         <section class="avatar-section" aria-labelledby="avatar-feedback-title"><div class="avatar-section-head"><h3 id="avatar-feedback-title">Feedback quality</h3><span id="avatar-feedback-caption">Thumbs and skill ratings · Goal: 80% useful</span></div><div class="avatar-feedback-meter-wrap"><span class="avatar-feedback-goal-tag">Goal 80%</span><div class="avatar-feedback-meter" id="avatar-feedback-meter"><div class="avatar-feedback-positive" id="avatar-feedback-positive"></div><div class="avatar-feedback-negative" id="avatar-feedback-negative"></div><div class="avatar-feedback-goal-line" aria-hidden="true"></div></div></div><div class="avatar-feedback-labels"><span id="avatar-positive-label">Helpful -</span><span id="avatar-negative-label">Not helpful -</span></div><div class="avatar-feedback-goal-row" id="avatar-feedback-goal"><span>Target: 80% useful</span><span class="avatar-goal-badge" id="avatar-feedback-goal-badge">Goal: 80%</span></div><div class="avatar-breakdown"><h4>AVATAR use mode</h4><div id="avatar-use-mode"></div></div><div class="avatar-breakdown"><h4>Technology</h4><div id="avatar-technology"></div></div><div class="avatar-breakdown"><h4>Why AVATAR wasn't used</h4><div id="avatar-non-use-reasons"></div></div></section>
@@ -707,6 +750,8 @@
     let currentAvatarPeriod = 'year';
     let avatarUsageLoading = false;
     let expandedAvatarEngineer = '';
+    let pendingAvatarFocus = false;
+    let avatarDeepLinkEngineer = '';
     const avatarEngineerSort = { key: 'adoption_rate', direction: 'desc' };
     const yearlySortStates = {
       engineer: { key: yearlyEngineerSort, direction: yearlyEngineerSort === 'name' ? 'asc' : 'desc', clickedKey: null },
@@ -1711,6 +1756,101 @@
               non_use_reasons: nonUseReasons,
             };
           }
+          let avatarBriefingLang = 'en';
+          function formatShortDurationLabel(report) {
+            if (report && report.duration_label) return String(report.duration_label);
+            const parseMd = raw => {
+              const m = String(raw || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+              return m ? `${Number(m[2])}/${Number(m[3])}` : '';
+            };
+            const s = parseMd(report?.week_start);
+            const e = parseMd(report?.week_end);
+            return s && e ? `${s} to ${e}` : '';
+          }
+          function renderAvatarWeeklyBriefing(report) {
+            const titleEl = document.querySelector('#avatar-weekly-briefing-title');
+            const metaEl = document.querySelector('#avatar-weekly-briefing-meta');
+            const bodyEl = document.querySelector('#avatar-weekly-briefing-body');
+            const langBtn = document.querySelector('#avatar-briefing-lang-toggle');
+            if (!titleEl || !metaEl || !bodyEl) return;
+            const isZh = avatarBriefingLang === 'zh';
+            if (langBtn) {
+              langBtn.textContent = isZh ? 'English' : '中文';
+              langBtn.setAttribute('aria-pressed', String(isZh));
+            }
+            if (!report || (!report.headline && !report.executive_summary && !(report.action_items || []).length)) {
+              titleEl.textContent = isZh ? '每週 AVATAR AI 分析簡報' : 'Weekly AVATAR AI Briefing';
+              metaEl.textContent = isZh ? '最新每週報告' : 'Latest weekly report';
+              bodyEl.innerHTML = `<div class="avatar-empty">${isZh ? '尚未產生每週簡報。週日排程執行後將自動顯示於此。' : 'No weekly briefing published yet. The Sunday scheduled briefing will appear here automatically.'}</div>`;
+              return;
+            }
+            const duration = formatShortDurationLabel(report);
+            const zhDuration = duration ? duration.replace(' to ', ' 至 ') : '';
+            const active = (isZh && report.zh && typeof report.zh === 'object') ? report.zh : report;
+            titleEl.textContent = isZh
+              ? (zhDuration ? `每週 AVATAR AI 分析簡報 (${zhDuration})` : '每週 AVATAR AI 分析簡報')
+              : (duration ? `Weekly AVATAR AI Briefing (${duration})` : 'Weekly AVATAR AI Briefing');
+            const sourceLabel = isZh
+              ? (report.ai_generated ? `AI 遙測分析 (${report.model || 'LLM'})` : '系統遙測摘要（備援模式）')
+              : (report.ai_generated ? `AI Telemetry Analysis (${report.model || 'LLM'})` : 'Telemetry Analysis (Fallback)');
+            const updatedStr = report.generated_at ? new Date(report.generated_at).toLocaleString() : '';
+            metaEl.textContent = updatedStr
+              ? `${sourceLabel} · ${isZh ? '更新時間' : 'Updated'} ${updatedStr}`
+              : sourceLabel;
+
+            const actionItems = Array.isArray(active.action_items) ? active.action_items : [];
+            const skillFindings = Array.isArray(active.skill_quality_findings) ? active.skill_quality_findings : [];
+            const gaps = Array.isArray(active.adoption_and_workflow_gaps) ? active.adoption_and_workflow_gaps : [];
+            const brightSpots = Array.isArray(active.bright_spots) ? active.bright_spots : [];
+
+            const catLabelsZh = {
+              adoption: '採用率',
+              feedback: '回饋評分',
+              skill_quality: 'Skill 品質',
+              handsfree_review: 'Handsfree 審閱',
+              tooling: '工具 / 平台',
+            };
+
+            const diagnosisHtml = (active.headline || active.executive_summary)
+              ? `<div class="avatar-briefing-diagnosis"><div class="avatar-briefing-kicker">${esc(sourceLabel)}${duration ? ` · ${esc(isZh ? zhDuration : duration)}` : ''}</div>${active.headline ? `<div class="avatar-briefing-headline">${esc(active.headline)}</div>` : ''}${active.executive_summary ? `<p class="avatar-briefing-summary">${esc(active.executive_summary)}</p>` : ''}</div>`
+              : '';
+
+            const actionRows = actionItems.length
+              ? actionItems.map(item => {
+                const prio = String(item.priority || 'medium').toLowerCase();
+                const prioLabel = isZh
+                  ? (prio === 'high' ? '高優先' : prio === 'low' ? '低優先' : '中優先')
+                  : (prio === 'high' ? 'HIGH' : prio === 'low' ? 'LOW' : 'MED');
+                const catKey = String(item.category || 'feedback').toLowerCase();
+                const catLabel = isZh
+                  ? (catLabelsZh[catKey] || catKey)
+                  : catKey.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+                return `<tr><td><strong>${esc(item.owner || '')}</strong><div class="avatar-briefing-badges"><span class="avatar-briefing-badge prio-${esc(prio)}">${prioLabel}</span><span class="avatar-briefing-badge cat">${esc(catLabel)}</span></div></td><td><div><strong>${esc(item.action || '')}</strong></div>${item.expected_impact ? `<div class="avatar-briefing-impact"><strong>${isZh ? '預期效益：' : 'Impact:'}</strong> ${esc(item.expected_impact)}</div>` : ''}</td><td class="avatar-briefing-evidence">${esc(item.evidence || '—')}</td></tr>`;
+              }).join('')
+              : `<tr><td colspan="3" class="avatar-empty">${isZh ? '本週無特定待辦項目。' : 'No specific action items flagged for this week.'}</td></tr>`;
+
+            const actionsHtml = `<h4 class="avatar-briefing-subhead">${isZh ? '本週各成員 / 團隊行動清單' : 'Who needs to do what'}</h4><div class="avatar-reason-stats-wrap"><table class="avatar-reason-stats-table"><thead><tr><th scope="col">${isZh ? '負責對象與優先級' : 'Owner &amp; Priority'}</th><th scope="col">${isZh ? '提升 AVATAR 品質的具體行動' : 'Action to Improve AVATAR Quality'}</th><th scope="col">${isZh ? '本週遙測依據' : 'Weekly Telemetry Evidence'}</th></tr></thead><tbody>${actionRows}</tbody></table></div>`;
+
+            const statusLabels = isZh
+              ? { needs_fix: '需修正', monitor: '觀察中', working_well: '表現良好' }
+              : { needs_fix: 'Needs Fix', monitor: 'Monitor', working_well: 'Working Well' };
+            const skillsHtml = skillFindings.length
+              ? `<h4 class="avatar-briefing-subhead">${isZh ? 'Skill 品質診斷' : 'Skill quality findings'}</h4><div class="avatar-reason-stats-wrap"><table class="avatar-reason-stats-table"><thead><tr><th scope="col">${isZh ? 'Skill / 領域' : 'Skill / Domain'}</th><th scope="col">${isZh ? '狀態' : 'Status'}</th><th scope="col">${isZh ? '本週訊號' : 'Weekly Signal'}</th><th scope="col">${isZh ? '建議調整' : 'Recommended Fix'}</th></tr></thead><tbody>${skillFindings.map(sk => {
+                const st = String(sk.status || 'monitor').toLowerCase();
+                return `<tr><td><strong>${esc(sk.skill || '')}</strong></td><td><span class="avatar-briefing-badge status-${esc(st)}">${esc(statusLabels[st] || st)}</span></td><td>${esc(sk.finding || '')}</td><td>${esc(sk.recommended_fix || '—')}</td></tr>`;
+              }).join('')}</tbody></table></div>`
+              : '';
+
+            const splitHtml = (gaps.length || brightSpots.length)
+              ? `<div class="avatar-briefing-split"><div class="avatar-briefing-box gaps"><h4>${isZh ? '流程與採用率缺口' : 'Workflow &amp; adoption gaps'}</h4><ul>${gaps.length ? gaps.map(g => `<li>${esc(g)}</li>`).join('') : `<li>${isZh ? '本週無明顯缺口。' : 'None flagged this week.'}</li>`}</ul></div><div class="avatar-briefing-box bright"><h4>${isZh ? '本週亮點' : 'Bright spots'}</h4><ul>${brightSpots.length ? brightSpots.map(b => `<li>${esc(b)}</li>`).join('') : `<li>${isZh ? '請持續分享使用案例並完成評分！' : 'Keep sharing wins and rating cases!'}</li>`}</ul></div></div>`
+              : '';
+
+            bodyEl.innerHTML = diagnosisHtml + actionsHtml + skillsHtml + splitHtml;
+          }
+          document.querySelector('#avatar-briefing-lang-toggle')?.addEventListener('click', () => {
+            avatarBriefingLang = avatarBriefingLang === 'zh' ? 'en' : 'zh';
+            renderAvatarWeeklyBriefing(currentAvatarUsage?.latest_weekly_briefing || null);
+          });
           function renderAvatarUsage() {
             if (!currentAvatarUsage) return;
             const rawPeriod = currentAvatarUsage.periods?.[currentAvatarPeriod] || {};
@@ -1769,19 +1909,36 @@
             document.querySelector('#avatar-mode-detail').textContent = `${Number(period.analyses || 0).toLocaleString()} analyses · ${Number(period.chats || 0).toLocaleString()} chats`;
             document.querySelector('#avatar-active-users').textContent = Number(period.active_users || 0).toLocaleString();
             document.querySelector('#avatar-definition').textContent = currentAvatarUsage.definition || '';
+            renderAvatarWeeklyBriefing(currentAvatarUsage.latest_weekly_briefing || null);
             document.querySelector('#avatar-engineer-caption').textContent = `${periodStart} to ${periodEnd}`;
             const avatarSortHeader = (label, key) => {
               const direction = avatarEngineerSort.key === key ? (avatarEngineerSort.direction === 'desc' ? 'descending' : 'ascending') : '';
               return `<button class="avatar-sort-button" type="button" data-sort-key="${key}"${direction ? ` data-direction="${direction}"` : ''} aria-label="Sort by ${label}${direction ? `, currently ${direction}` : ''}">${label}</button>`;
             };
             const avatarHeader = `<div class="avatar-engineer-header"><span>${avatarSortHeader('Engineer', 'engineer')}</span><span>${avatarSortHeader('Cases', 'total_issues')}</span><span>${avatarSortHeader('Adoption', 'adoption_rate')}</span></div>`;
+            if (avatarDeepLinkEngineer && !engineers.some(row => String(row.engineer || '') === avatarDeepLinkEngineer)) {
+              const match = engineers.find(row => String(row.engineer || '').trim().toLowerCase() === avatarDeepLinkEngineer.trim().toLowerCase());
+              if (match) {
+                if (expandedAvatarEngineer === avatarDeepLinkEngineer) expandedAvatarEngineer = String(match.engineer);
+                avatarDeepLinkEngineer = String(match.engineer);
+              }
+            }
+            const avatarIssueNeedsFeedback = issue => issue.used_avatar
+              ? !(issue.result_feedback && issue.result_feedback.feedback_label)
+              : !(issue.non_use_reason && issue.non_use_reason.reason_label);
             document.querySelector('#avatar-engineer-chart').classList.toggle('has-expanded-engineer', Boolean(expandedAvatarEngineer));
             document.querySelector('#avatar-engineer-chart').innerHTML = visibleEngineers.length ? avatarHeader + visibleEngineers.map(row => {
               const engineer = String(row.engineer || '');
               const expanded = expandedAvatarEngineer === engineer;
               const barWidth = Math.max(3, Number(row.total_issues || 0) / maximumIssues * 100);
               const usedWidth = Math.min(100, Number(row.adoption_rate || 0));
-              const detailItems = Array.isArray(row.issues) ? row.issues : [];
+              const deepLinked = expanded && Boolean(avatarDeepLinkEngineer) && avatarDeepLinkEngineer === engineer;
+              const rawDetailItems = Array.isArray(row.issues) ? row.issues : [];
+              // From an email link: list the issues still waiting for feedback first.
+              const detailItems = deepLinked
+                ? [...rawDetailItems.filter(avatarIssueNeedsFeedback), ...rawDetailItems.filter(issue => !avatarIssueNeedsFeedback(issue))]
+                : rawDetailItems;
+              const pendingFeedbackCount = rawDetailItems.filter(avatarIssueNeedsFeedback).length;
               const details = detailItems.map(issue => {
                 const ips = String(issue.ips_case_number || '');
                 const issueLink = /^https:\/\/[^/]+/i.test(String(issue.url || ''))
@@ -1805,7 +1962,8 @@
                 const savedFeedbackMarkup = savedFeedback
                   ? `<div class="avatar-saved-feedback${isUsefulFeedback ? ' useful' : isPartialFeedback ? ' partial' : ''}"><strong>${esc(isUsefulFeedback ? 'Useful' : isPartialFeedback ? 'Partially useful' : 'Not useful')}</strong>${savedFeedback.failure_reason_label ? ` · ${esc(savedFeedback.failure_reason_label)}` : ''}${savedFeedback.skill_area ? ` · <strong>Skill:</strong> ${esc(savedFeedback.skill_area)}` : ''}${savedFeedback.note ? ` — ${esc(savedFeedback.note)}` : ''}</div>`
                   : '';
-                return `<li class="avatar-engineer-issue"><div class="avatar-engineer-issue-head">${issueLink}<span class="avatar-issue-actions">${actionButton}<span class="avatar-usage-badge${badgeClass}">${badgeText}</span></span></div><div class="avatar-engineer-issue-title">${esc(issue.title || `Created ${issue.created || '-'}`)}</div>${savedReasonMarkup}${savedFeedbackMarkup}</li>`;
+                const highlight = deepLinked && avatarIssueNeedsFeedback(issue) ? ' needs-feedback' : '';
+                return `<li class="avatar-engineer-issue${highlight}"><div class="avatar-engineer-issue-head">${issueLink}<span class="avatar-issue-actions">${actionButton}<span class="avatar-usage-badge${badgeClass}">${badgeText}</span></span></div><div class="avatar-engineer-issue-title">${esc(issue.title || `Created ${issue.created || '-'}`)}</div>${savedReasonMarkup}${savedFeedbackMarkup}</li>`;
               }).join('');
               const usedIssueCount = detailItems.filter(issue => Boolean(issue.used_avatar)).length;
               const usefulIssueCount = detailItems.filter(issue => Boolean(issue.used_avatar) && issue.result_feedback?.feedback_code === 'useful').length;
@@ -1821,7 +1979,10 @@
               const engValueSuffix = engIneligible
                 ? `${Number(row.avatar_issues || 0)}/${Number(row.total_issues || 0)} · Elig ${engEligibleRate.toFixed(1)}%`
                 : `${Number(row.avatar_issues || 0)}/${Number(row.total_issues || 0)}`;
-              const detail = expanded ? `<div class="avatar-engineer-issues"><p class="avatar-engineer-issues-summary">${detailItems.length} tracked IPS issues · ${usedIssueCount} used AVATAR${usefulnessSummary} · ${detailItems.length - usedIssueCount} not used${engIneligible ? ` (${engIneligible} excluded from eligible: ${usedIssueCount}/${engEligibleCount} = ${engEligibleRate.toFixed(1)}%)` : ''}</p><ul class="avatar-engineer-issues-list">${details || '<li class="avatar-engineer-issue">No IPS details available.</li>'}</ul></div>` : '';
+              const feedbackCallout = !deepLinked ? '' : pendingFeedbackCount
+                ? `<div class="avatar-feedback-callout" role="status"><strong>${pendingFeedbackCount} IPS issue${pendingFeedbackCount === 1 ? '' : 's'} need${pendingFeedbackCount === 1 ? 's' : ''} your feedback</strong> (highlighted below). For cases where you used AVATAR, click <strong>Useful</strong> or <strong>Rate result</strong>. For the others, click <strong>Why not used?</strong>. Each choice saves right away.</div>`
+                : `<div class="avatar-feedback-callout done" role="status"><strong>You're all caught up.</strong> Every IPS issue in this period has AVATAR feedback. Thank you!</div>`;
+              const detail = expanded ? `<div class="avatar-engineer-issues">${feedbackCallout}<p class="avatar-engineer-issues-summary">${detailItems.length} tracked IPS issues · ${usedIssueCount} used AVATAR${usefulnessSummary} · ${detailItems.length - usedIssueCount} not used${engIneligible ? ` (${engIneligible} excluded from eligible: ${usedIssueCount}/${engEligibleCount} = ${engEligibleRate.toFixed(1)}%)` : ''}</p><ul class="avatar-engineer-issues-list">${details || '<li class="avatar-engineer-issue">No IPS details available.</li>'}</ul></div>` : '';
               return `<div class="avatar-engineer-row"><span class="avatar-engineer-name"><button class="avatar-engineer-name-button" type="button" data-avatar-engineer="${esc(engineer)}" aria-expanded="${expanded}">${engineerIdentityHtml(engineer)}</button></span><div class="avatar-adoption-track" style="width:${barWidth}%" title="${Number(row.avatar_issues || 0)} of ${Number(row.total_issues || 0)} cases used AVATAR${engIneligible ? ` (${engEligibleRate.toFixed(1)}% of ${engEligibleCount} eligible)` : ''}"><div class="avatar-adoption-used" style="width:${usedWidth}%"></div></div><span class="avatar-engineer-value"><strong>${Number(row.adoption_rate || 0).toFixed(1)}%</strong>${engValueSuffix}</span>${detail}</div>`;
             }).join('') : '<div class="avatar-empty">No engineers have IPS cases matching this filter and period.</div>';
 
@@ -2159,8 +2320,20 @@
               const response = await fetch(`${API_BASE}/api/avatar-usage`, { cache: 'no-store' });
               const payload = await response.json();
               if (!response.ok) throw new Error(payload.message || `HTTP ${response.status}`);
+              if (!payload.latest_weekly_briefing) {
+                try {
+                  const briefingResp = await fetch(`${API_BASE}/cache/avatar_weekly_briefing_latest.json`, { cache: 'no-store' });
+                  if (briefingResp.ok) {
+                    const briefingData = await briefingResp.json();
+                    if (briefingData && typeof briefingData === 'object') {
+                      payload.latest_weekly_briefing = briefingData;
+                    }
+                  }
+                } catch (_) { /* optional fallback */ }
+              }
               currentAvatarUsage = payload;
               renderAvatarUsage();
+              focusAvatarFeedback();
               document.querySelector('#avatar-updated').textContent = `Updated ${new Date(payload.generated_at).toLocaleString()}`;
               status.textContent = `${Object.keys(payload.periods || {}).length} calendar views · ${payload.trend?.length || 0} usage weeks`;
             } catch (error) {
@@ -2168,6 +2341,32 @@
             } finally {
               avatarUsageLoading = false;
             }
+          }
+          function focusAvatarFeedback() {
+            if (!pendingAvatarFocus) return;
+            pendingAvatarFocus = false;
+            const chart = document.querySelector('#avatar-engineer-chart');
+            const list = chart.querySelector('.avatar-engineer-issues');
+            const pending = list?.querySelector('button[data-action="quick-result-useful"], button[data-action="select-non-use-reason"]:not(.has-reason)');
+            const callout = list?.querySelector('.avatar-feedback-callout');
+            const target = (pending ? callout || pending.closest('.avatar-engineer-issue') : null) || list?.closest('.avatar-engineer-row') || chart.closest('.avatar-section');
+            target?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+            pending?.focus({ preventScroll: true });
+          }
+          function openAvatarDeepLink() {
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('view') !== 'avatar') return;
+            const period = params.get('period');
+            if (['week', 'month', 'year'].includes(period)) currentAvatarPeriod = period;
+            // A saved team filter could hide the linked engineer.
+            currentAvatarTeamFilter = 'all';
+            document.querySelectorAll('#avatar-team-filter button').forEach(option => { option.setAttribute('aria-pressed', String(option.dataset.team === 'all')); });
+            expandedAvatarEngineer = (params.get('engineer') || '').trim();
+            avatarDeepLinkEngineer = expandedAvatarEngineer;
+            // A leftover search term could also hide the linked engineer.
+            document.querySelector('#avatar-engineer-search').value = '';
+            pendingAvatarFocus = true;
+            selectDashboardView('avatar');
           }
           function selectDashboardView(view) {
             const activity = view === 'activity';
@@ -2599,6 +2798,7 @@
     document.querySelectorAll('dialog').forEach(modal => modal.addEventListener('click', event => { if (event.target === event.currentTarget) event.currentTarget.close(); }));
     document.addEventListener('keydown', event => { if (event.key === 'Escape') document.querySelectorAll('dialog[open]').forEach(modal => modal.close()); });
     loadSnapshot();
+    openAvatarDeepLink();
   </script>
 </body>
 </html>

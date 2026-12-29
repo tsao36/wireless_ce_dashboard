@@ -159,6 +159,11 @@ AVATAR_SKILL_OPTIONS = (
     "No matching skill (new skill needed)",
     "Other",
 )
+AVATAR_WEEKLY_BRIEFING_PATH = Path(
+    os.environ.get("AVATAR_WEEKLY_BRIEFING_PATH", str(ROOT / "cache" / "avatar_weekly_briefing_latest.json"))
+)
+if not AVATAR_WEEKLY_BRIEFING_PATH.is_absolute():
+    AVATAR_WEEKLY_BRIEFING_PATH = ROOT / AVATAR_WEEKLY_BRIEFING_PATH
 # Only local copies can be served by the static handler; resolving a UNC path is a slow network call.
 BLOCKED_STATIC_PATHS = {
     path.resolve()
@@ -1726,6 +1731,18 @@ def _build_avatar_usage_payload(
     }
 
 
+def _read_avatar_weekly_briefing(path: Path | None = None) -> dict | None:
+    target = path or AVATAR_WEEKLY_BRIEFING_PATH
+    if not target.is_file():
+        return None
+    data = _read_json(target)
+    if not isinstance(data, dict):
+        return None
+    if not (data.get("headline") or data.get("executive_summary") or data.get("action_items")):
+        return None
+    return data
+
+
 def _load_avatar_usage() -> dict:
     today = date.today()
     year_start = today.replace(month=1, day=1)
@@ -1778,7 +1795,7 @@ def _load_avatar_usage() -> dict:
             YEARLY_DB_POOL.putconn(connection, close=bool(connection.closed))
         else:
             connection.close()
-    return _build_avatar_usage_payload(
+    payload = _build_avatar_usage_payload(
         issue_rows,
         use_rows,
         feedback_rows,
@@ -1786,6 +1803,8 @@ def _load_avatar_usage() -> dict:
         non_use_reasons=_read_avatar_non_use_reasons(),
         result_feedback=_read_avatar_result_feedback(),
     )
+    payload["latest_weekly_briefing"] = _read_avatar_weekly_briefing()
+    return payload
 
 
 def _initialize_yearly_db_pool() -> None:

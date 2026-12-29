@@ -4,7 +4,7 @@
   const root = document.querySelector('#review-workspace');
   const statuses = { not_started: 'Not started', in_progress: 'In progress', blocked: 'Blocked', on_hold: 'On hold', done: 'Done' };
   const goalStatuses = { on_track: 'On track', at_risk: 'At risk', achieved: 'Achieved' };
-  let token = '', engineer = '', workload = {}, publicTasks = [], state = null, generation = 0, busy = false;
+  let password = '', engineer = '', workload = {}, publicTasks = [], state = null, generation = 0, busy = false;
   let editingTask = null, editingGoal = null, dirty = false;
   const drafts = new Map();
   const byId = id => document.getElementById(id);
@@ -30,7 +30,7 @@
   }
   async function request(path, data) {
     const response = await fetch(`${base}/api/engineer-review${path}`, {
-      cache: 'no-store', headers: { Authorization: `Bearer ${token}`, ...(data ? { 'Content-Type': 'application/json' } : {}) },
+      cache: 'no-store', headers: { Authorization: `Bearer ${password}`, ...(data ? { 'Content-Type': 'application/json' } : {}) },
       ...(data ? { method: 'POST', body: JSON.stringify(data) } : {}),
     });
     const payload = await response.json().catch(() => ({ message: 'Review API unavailable. Restart the dashboard service with the updated code.' }));
@@ -42,17 +42,17 @@
     return payload;
   }
   async function load() {
-    if (!token || !engineer) return;
+    if (!password || !engineer) return;
     const expected = ++generation, name = engineer;
     setBusy(true); message('Loading review records...');
     try {
       const result = await request(`?engineer=${encodeURIComponent(name)}`);
-      if (expected !== generation || name !== engineer || !token) return;
+      if (expected !== generation || name !== engineer || !password) return;
       state = result; render();
       message(result.writeback_available ? `Connected to ${result.source}` : 'Source workbook unavailable. Excel editing is disabled.', !result.writeback_available);
     } catch (error) {
       if (expected !== generation) return;
-      if (error.status === 401) { token = ''; state = null; render(); }
+      if (error.status === 401) { password = ''; state = null; render(); }
       message(error.message, true);
     } finally { if (expected === generation) setBusy(false); }
   }
@@ -62,7 +62,7 @@
     setBusy(true); message('Saving...');
     try {
       const result = await request(`/${kind}`, { engineer: name, revision: state?.revision, record });
-      if (name !== engineer || expected !== generation || !token) throw new Error('Engineer changed during save. Reload to verify.');
+      if (name !== engineer || expected !== generation || !password) throw new Error('Engineer changed during save. Reload to verify.');
       state = result; render();
       message(kind === 'task' ? 'Saved to source Excel workbook.' : 'Saved to protected review records.');
       if (kind === 'task') publicTasks = result.tasks.map(task => ({ title: task.title, status: task.status, kind: task.kind, priority: task.priority, due: task.due, next_action: task.next_action, blocker: task.blocker }));
@@ -178,14 +178,14 @@
   }));
   byId('review-unlock').addEventListener('click', () => { byId('review-access-form').reset(); byId('access-message').textContent = ''; byId('review-access-dialog').showModal(); });
   byId('review-access-form').addEventListener('submit', async event => {
-    event.preventDefault(); token = byId('review-access-token').value;
+    event.preventDefault(); password = byId('review-access-password').value;
     const button = byId('access-submit'); button.disabled = true;
     await load(); button.disabled = false;
-    if (state) { byId('review-access-token').value = ''; byId('review-access-dialog').close(); }
-    else { byId('access-message').textContent = byId('review-message').textContent; token = ''; }
+    if (state) { byId('review-access-password').value = ''; byId('review-access-dialog').close(); }
+    else { byId('access-message').textContent = byId('review-message').textContent; password = ''; }
   });
   byId('review-lock').addEventListener('click', () => {
-    generation++; token = ''; state = null; editingGoal = null; editingTask = null; drafts.clear(); dirty = false;
+    generation++; password = ''; state = null; editingGoal = null; editingTask = null; drafts.clear(); dirty = false;
     byId('one-on-one-form').reset(); byId('task-form').reset(); byId('goal-form').reset(); byId('milestone-list').innerHTML = '';
     render(); message('Locked');
   });
@@ -229,7 +229,7 @@
   document.addEventListener('engineer-profile-change', event => {
     const changed = engineer !== event.detail.name;
     engineer = event.detail.name; workload = event.detail.workload || {}; publicTasks = event.detail.tasks || [];
-    if (changed) { generation++; state = null; restoreDraft(); render(); if (token) load(); }
+    if (changed) { generation++; state = null; restoreDraft(); render(); if (password) load(); }
     else { renderIssues(); if (!state) renderTasks(); else byId('task-count').textContent = state.tasks.length; }
   });
   window.addEventListener('beforeunload', event => { if (dirty || busy) { event.preventDefault(); event.returnValue = ''; } });

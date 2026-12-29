@@ -167,6 +167,24 @@ class LoadingFeedbackTests(unittest.TestCase):
                 server.server_close()
                 worker.join(timeout=5)
 
+    def test_summary_counts_notifications_sent_without_response_by_engineer(self):
+        from loading_feedback import create_invitation, load_feedback_summary
+
+        with TemporaryDirectory() as directory:
+            store = Path(directory)
+            create_invitation(
+                [{"code": "old_active_issue", "owner": "Jack Lee", "jira_id": "TEST-1"}],
+                "2026-12-29", store,
+            )
+            create_invitation(
+                [{"code": "old_active_issue", "owner": "Jack Lee", "jira_id": "TEST-2"}],
+                "2026-12-29", store,
+            )
+
+            summary = load_feedback_summary(store)
+            count = summary["summary"]["notification_by_engineer"]["jackx lee"]
+            self.assertEqual(count["sent_without_response"], 2)
+
     def test_no_reply_after_5_days_automatically_excludes_issue_from_loading(self):
         with TemporaryDirectory() as directory:
             store = Path(directory)
