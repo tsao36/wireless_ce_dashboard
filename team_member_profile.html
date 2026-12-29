@@ -406,7 +406,7 @@
     }
     @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
   </style>
-  <link rel="stylesheet" href="engineer_review.css?v=1">
+  <link rel="stylesheet" href="engineer_review.css?v=2">
 </head>
 <body>
   <div class="shell">
@@ -435,7 +435,7 @@
             <li><strong>專長</strong><span id="profile-specialty">Wi-Fi / 藍牙支援</span></li>
             <li><strong>職掌</strong><span id="profile-role-ledger">客戶問題處理</span></li>
             <li><strong>目前戰況</strong><span><span id="ledger-current">-</span> 件進行中</span></li>
-            <li><strong>本年戰績</strong><span><span id="ledger-year">-</span> 件問題 <small id="ledger-year-rank"></small></span></li>
+            <li><strong>本年加權負載</strong><span><span id="ledger-year">-</span> <small id="ledger-year-rank"></small></span></li>
           </ul>
         </div>
       </section>
@@ -444,12 +444,12 @@
           <div class="hero-stat"><span>目前問題</span><strong id="current-total">-</strong><small>活動 IPS + HSD + Jira</small></div>
           <div class="hero-stat"><span>加權負載</span><strong id="weighted-loading">-</strong><small id="loading-rank">團隊排名 -</small></div>
           <div class="hero-stat"><span>負責任務</span><strong id="task-count">-</strong><small>活動工作表</small></div>
-          <div class="hero-stat"><span>本年問題</span><strong id="year-current">-</strong><small id="year-current-label">今年</small></div>
+          <div class="hero-stat"><span>本年加權負載</span><strong id="year-current">-</strong><small id="year-current-label">今年</small></div>
           <div class="hero-stat"><span>通知無回覆</span><strong id="notification-no-response">-</strong><small>仍未回覆的通知</small></div>
         </div>
         <div class="dossier-grid">
           <section class="panel history-panel" aria-labelledby="history-title">
-            <div class="panel-head"><h2 id="history-title">歷年戰績</h2><span class="panel-tag">每年問題數</span></div>
+            <div class="panel-head"><h2 id="history-title">歷年加權負載</h2><span class="panel-tag">每年加權負載</span></div>
             <div class="year-bars" id="year-bars"><div class="empty-state">載入年度戰績...</div></div>
           </section>
           <section class="panel" id="legacy-tasks" aria-labelledby="tasks-title">
@@ -465,17 +465,33 @@
             <button type="button" id="review-reload">Reload</button>
             <button type="button" id="review-unlock">Unlock reviews</button>
             <button type="button" id="review-lock" hidden>Lock reviews</button>
+            <button type="button" id="engineer-access" hidden>Set engineer access</button>
           </div>
         </div>
         <p id="review-message" class="review-message" role="status" aria-live="polite"></p>
         <nav class="review-tabs" role="tablist" aria-label="Review views">
-          <button type="button" id="tasks-view-tab" role="tab" aria-selected="true" aria-controls="review-tasks" data-review-tab="review-tasks">Tasks &amp; Projects</button>
+          <button type="button" id="performance-view-tab" role="tab" aria-selected="true" aria-controls="review-performance" data-review-tab="review-performance">Performance</button>
+          <button type="button" id="tasks-view-tab" role="tab" aria-selected="false" aria-controls="review-tasks" data-review-tab="review-tasks">Tasks &amp; Projects</button>
           <button type="button" id="goals-view-tab" role="tab" aria-selected="false" aria-controls="review-goals" data-review-tab="review-goals">Yearly Goals</button>
           <button type="button" id="meeting-view-tab" role="tab" aria-selected="false" aria-controls="review-meeting" data-review-tab="review-meeting">1:1 Review</button>
           <button type="button" id="issues-view-tab" role="tab" aria-selected="false" aria-controls="review-issue-panel" data-review-tab="review-issue-panel">Issue Loading</button>
           <button type="button" id="history-view-tab" role="tab" aria-selected="false" aria-controls="review-history" data-review-tab="review-history">History</button>
+          <button type="button" id="annual-view-tab" role="tab" aria-selected="false" aria-controls="review-annual" data-review-tab="review-annual">Year Review</button>
         </nav>
-        <section id="review-tasks" data-review-panel role="tabpanel" aria-labelledby="tasks-view-tab">
+        <section id="review-performance" data-review-panel role="tabpanel" aria-labelledby="performance-view-tab">
+          <div class="review-section-head"><h2>Performance overview</h2><div class="review-actions"><label>Year<select id="performance-year" aria-label="Performance year"></select></label><label>Compare with<select id="performance-cohort"><option value="specialty">Same specialty</option><option value="team">Whole team</option></select></label></div></div>
+          <p class="review-muted">Issue handling uses weighted loading. Compare scope, customer assignments, time in role and availability alongside these measures.</p>
+          <div id="performance-cards" class="performance-cards"></div>
+          <div id="performance-comparison" class="review-table-wrap"></div>
+          <div id="performance-peer-details" class="review-table-wrap"></div>
+          <p id="performance-coverage" class="review-muted"></p>
+          <h3>Weighted loading at each 1:1</h3><div id="performance-trend"></div>
+          <h3>IPS engagement time</h3><p>Unavailable. Timing starts when all required debug logs and data are ready for the engineer, and ends at Jira promotion. The debug-data-ready timestamp is not currently recorded.</p>
+          <h3>Quality context</h3><div id="performance-quality"></div>
+          <h3>Contributions and impact</h3><div id="impact-list"></div>
+          <form id="impact-form"><fieldset id="impact-fields" disabled><div class="review-form-grid"><label>Date<input name="date" type="date" required></label><label>Category<select name="category"><option>Automation</option><option>Customer impact</option><option>Mentoring</option><option>Knowledge sharing</option><option>Quality</option></select></label><label>Contribution<input name="title" required maxlength="4000"></label><label>Impact<textarea name="impact" required maxlength="4000"></textarea></label><label class="wide">Evidence<textarea name="evidence" maxlength="4000"></textarea></label></div><button data-write type="submit">Add contribution</button></fieldset></form>
+        </section>
+        <section id="review-tasks" data-review-panel role="tabpanel" aria-labelledby="tasks-view-tab" hidden>
           <div class="review-section-head"><h2>Tasks &amp; Projects</h2><button type="button" id="add-task" data-write="excel" disabled>Add task / project</button></div>
           <div class="review-filters">
             <input id="task-search" type="search" placeholder="Search tasks" aria-label="Search tasks">
@@ -492,17 +508,33 @@
         </section>
         <section id="review-meeting" data-review-panel role="tabpanel" aria-labelledby="meeting-view-tab" hidden>
           <div class="review-section-head"><h2>Biweekly 1:1</h2></div>
+          <div class="meeting-agenda"><h3>30-minute meeting guide</h3><table class="review-table"><thead><tr><th>Time</th><th>Discussion</th><th>Record or update</th></tr></thead><tbody>
+            <tr><td>0–5 min</td><td>Personal check-in</td><td>Wellbeing, concerns and support needed</td></tr>
+            <tr><td>5–10 min</td><td>Previous commitments</td><td>Complete, update or carry forward actions</td></tr>
+            <tr><td>10–15 min</td><td>Work completed</td><td>Task and milestone changes, weighted loading and accomplishments</td></tr>
+            <tr><td>15–20 min</td><td>Performance and development</td><td>Peer context, goals, quality and growth</td></tr>
+            <tr><td>20–25 min</td><td>Current blockers</td><td>Engineer actions and manager support</td></tr>
+            <tr><td>25–30 min</td><td>Next commitments</td><td>Agree owners and due dates, save review</td></tr>
+          </tbody></table></div>
+          <h3>Since last 1:1</h3><div id="meeting-changes"></div>
           <div id="previous-commitments"></div>
+          <div id="meeting-preparation"></div>
+          <h3>Engineer and manager follow-ups</h3><div id="action-list"></div>
+          <form id="action-form"><fieldset id="action-fields" disabled><div class="review-form-grid"><label>Action<input name="title" required maxlength="4000"></label><label>Owner<select name="owner" id="action-owner"><option value="engineer">Engineer</option><option value="manager">Manager</option></select></label><label>Due date<input name="due" type="date" required></label><label>Support / evidence<textarea name="evidence" maxlength="4000"></textarea></label></div><button data-write type="submit">Add follow-up</button></fieldset></form>
           <form id="one-on-one-form">
             <fieldset id="one-on-one-fields" disabled style="border:0;padding:0;margin:0">
               <div class="review-form-grid">
                 <label>Review date<input name="date" type="date" required></label>
                 <label>Next review<input name="next_date" type="date"></label>
+                <label>Personal check-in<textarea name="check_in" maxlength="8000"></textarea></label>
+                <label>Engineer self-assessment<textarea name="self_assessment" maxlength="8000"></textarea></label>
                 <label>Accomplishments<textarea name="accomplishments" maxlength="8000"></textarea></label>
                 <label>Discussion / blockers<textarea name="discussion" maxlength="8000"></textarea></label>
                 <label>Support needed<textarea name="support" maxlength="8000"></textarea></label>
                 <label>Agreed decisions / actions<textarea name="decisions" maxlength="8000"></textarea></label>
                 <label class="wide">Impact / quality / collaboration evidence<textarea name="evidence" maxlength="8000"></textarea></label>
+                <label class="wide">Development / quarterly checkpoint<textarea name="development" maxlength="8000"></textarea></label>
+                <label class="wide" id="private-notes-label">Private manager observations<textarea name="private_notes" maxlength="8000"></textarea></label>
                 <label class="wide">Next commitments<select id="review-commitments" name="commitment_ids" multiple aria-label="Next commitments"></select></label>
               </div>
               <div class="review-actions" style="margin-top:16px"><button type="submit" id="review-save" data-write disabled>Save review snapshot</button></div>
@@ -518,13 +550,15 @@
           <div class="review-section-head"><h2>1:1 Review History</h2></div><div id="review-history-list"></div>
           <div class="review-section-head" style="margin-top:24px"><h2>Excel Task Updates</h2></div><div id="task-audit-list"></div>
         </section>
+        <section id="review-annual" data-review-panel role="tabpanel" aria-labelledby="annual-view-tab" hidden><div class="review-section-head"><h2>Annual performance review</h2><button id="annual-export" type="button">Download summary</button></div><p class="review-muted">Uses the year selected in Performance. Review evidence and assignment context before making an assessment.</p><div id="annual-summary"></div></section>
       </section>
     </main>
   </div>
   <dialog class="review-dialog" id="review-access-dialog" aria-labelledby="access-title">
     <div class="review-section-head"><h2 id="access-title">Manager access</h2><button type="button" data-close aria-label="Close access dialog">Close</button></div>
-    <form id="review-access-form"><label>Password<input id="review-access-password" type="password" required autocomplete="current-password"></label><p class="review-message error" id="access-message" role="alert"></p><button id="access-submit" type="submit">Unlock</button></form>
+    <form id="review-access-form"><label>Access role<select id="access-role"><option value="manager">Manager</option><option value="engineer">Selected engineer</option></select></label><label>Password<input id="review-access-password" type="password" required autocomplete="current-password"></label><p class="review-message error" id="access-message" role="alert"></p><button id="access-submit" type="submit">Unlock</button></form>
   </dialog>
+  <dialog class="review-dialog" id="engineer-access-dialog"><div class="review-section-head"><h2>Personal engineer access</h2><button type="button" data-close>Close</button></div><p>Set a personal password for the selected engineer to update tasks, goals, contributions and their own follow-ups, and read shared reviews.</p><form id="engineer-access-form"><label>Personal password<input name="password" type="password" required maxlength="200" autocomplete="new-password"></label><p id="engineer-access-message" role="alert"></p><button type="submit">Set password</button></form></dialog>
   <dialog class="review-dialog" id="task-dialog" aria-labelledby="task-dialog-title">
     <div class="review-section-head"><h2 id="task-dialog-title">Task / Project</h2><button type="button" data-close aria-label="Close task dialog">Close</button></div>
     <form id="task-form">
@@ -533,6 +567,7 @@
         <label>Type<select name="kind"><option value="task">Task</option><option value="project">Project</option></select></label>
         <label>Status<select name="status"><option value="not_started">Not started</option><option value="in_progress">In progress</option><option value="blocked">Blocked</option><option value="on_hold">On hold</option><option value="done">Done</option></select></label>
         <label>Priority<input name="priority" maxlength="160"></label>
+        <label>Scope<select name="scope"><option value="standard">Standard task</option><option value="small">Small task</option><option value="major">Major project</option><option value="strategic">Strategic initiative</option></select></label>
         <label>Due date<input name="due" type="date"></label>
         <label class="wide">Linked yearly goal<select name="goal_id" id="task-goal"></select></label>
         <label>Next action<textarea name="next_action" maxlength="4000"></textarea></label>
@@ -557,7 +592,8 @@
     </div><p class="review-message error" id="goal-dialog-message" role="alert"></p><div class="review-actions"><button id="goal-save" type="submit">Save goal</button><button id="goal-reload" type="button">Reload current goal</button></div></form>
   </dialog>
   <script src="engineer_headshots.js?v=2k-1"></script>
-  <script src="engineer_review.js?v=1"></script>
+  <script src="engineer_performance.js?v=1"></script>
+  <script src="engineer_review.js?v=2"></script>
   <script>
     const API_BASE = window.location.protocol === 'file:' ? 'http://127.0.0.1:8010' : '';
     const namesToRoles = new Map([
@@ -665,12 +701,16 @@
           const valueOf = label => String(row.values?.[indexOf(label)] ?? '').trim();
           const complete = valueOf('complete') || valueOf('completed');
           const status = valueOf('ce status');
+          const taskYear = valueOf('year');
+          const isDone = /^(y|yes|true|done|complete|1)$/i.test(complete);
+          if (taskYear && !new RegExp(`(^|\\D)${new Date().getFullYear()}(\\D|$)`).test(taskYear) && isDone && !valueOf('ce completed at').startsWith(String(new Date().getFullYear()))) return;
           tasks.push({
             title: String(row.values?.[titleIndex] || '受領事項'), sheet: sheet.name || '活動工作表',
             status: /^(y|yes|true|done|complete|1)$/i.test(complete) ? 'done'
               : ['not_started', 'in_progress', 'blocked', 'on_hold'].includes(status) ? status : complete ? 'in_progress' : 'not_started',
             priority: valueOf('priority'), due: valueOf('ce due date'), next_action: valueOf('ce next action'),
             blocker: valueOf('ce blocker'), kind: valueOf('ce type') || 'task',
+            year: taskYear, owner: name, completed_at: valueOf('ce completed at'), original_due: valueOf('ce original due'),
           });
         });
       });
@@ -698,7 +738,7 @@
       els.select.value = (loading.rows || []).find(item => sameEngineer(item.name, displayName))?.name || displayName;
       renderPortrait(displayName);
       const ranked = [...(loading.rows || [])].sort((left, right) => Number(right.weighted_loading_value || 0) - Number(left.weighted_loading_value || 0));
-      const rank = ranked.findIndex(item => sameEngineer(item.name, displayName)) + 1;
+      const rank = row ? ranked.filter(item => Number(item.weighted_loading_value || 0) > Number(row.weighted_loading_value || 0)).length + 1 : 0;
       const activeUips = row ? Number(row.active_uips ?? Math.max(0, Number(row.uips || 0) - Number(row.stale_ips || 0) - Number(row.close_pending || 0))) : 0;
       const activeHsd = row ? Number(row.active_hsd ?? Math.max(0, Number(row.uhsd || 0) - Number(row.stale_hsd || 0))) : 0;
       const currentTotal = row ? activeUips + activeHsd + Number(row.jira || 0) : null;
@@ -719,28 +759,28 @@
         : '<li class="empty-state">活動工作表中未找到受領任務。</li>';
       const history = yearly.map(item => {
         const member = item.engineers?.groups?.find(group => sameEngineer(group.name, displayName));
-        return { year: item.selected_year, count: Number(member?.total_issue_count || 0) };
+        return { year: item.selected_year, count: member?.weighted_loading == null ? null : Number(member.weighted_loading) };
       }).sort((left, right) => left.year - right.year);
-      const max = Math.max(...history.map(item => item.count), 1);
+      const max = Math.max(...history.map(item => item.count || 0), 1);
       els.bars.innerHTML = history.length
-        ? history.map((item, index) => `<div class="year-row"><span class="year-label">${item.year}</span><div class="year-track" aria-label="${item.year} 年：${item.count} 件問題"><div class="year-fill" style="width:${Math.max(1.5, item.count / max * 100)}%;animation-delay:${index * 70}ms"></div></div><span class="year-value">${item.count.toLocaleString()}</span></div>`).join('')
+        ? history.map((item, index) => `<div class="year-row"><span class="year-label">${item.year}</span><div class="year-track" aria-label="${item.year} weighted loading ${item.count ?? 'unavailable'}"><div class="year-fill" style="width:${item.count == null ? 0 : Math.max(1.5, item.count / max * 100)}%;animation-delay:${index * 70}ms"></div></div><span class="year-value">${item.count == null ? '—' : item.count.toFixed(1)}</span></div>`).join('')
         : '<div class="empty-state">年度問題紀錄目前無法取得。</div>';
-      const current = history.find(item => Number(item.year) === new Date().getFullYear()) || history.at(-1);
-      els.currentYear.textContent = current ? current.count.toLocaleString() : '-';
-      els.ledgerYear.textContent = current ? current.count.toLocaleString() : '-';
+      const current = history.find(item => Number(item.year) === new Date().getFullYear());
+      els.currentYear.textContent = current?.count == null ? '—' : current.count.toFixed(1);
+      els.ledgerYear.textContent = els.currentYear.textContent;
       const annualData = yearly.find(item => Number(item.selected_year) === Number(current?.year));
       const annualTeam = (loading.rows || []).map(member => {
         const annualMember = annualData?.engineers?.groups?.find(group => sameEngineer(group.name, member.name));
-        return { name: member.name, count: Number(annualMember?.total_issue_count || 0) };
-      });
+        return { name: member.name, count: annualMember?.weighted_loading == null ? null : Number(annualMember.weighted_loading) };
+      }).filter(member => member.count != null);
       const annualMember = annualTeam.find(member => sameEngineer(member.name, displayName));
       const annualRank = annualData && annualMember
         ? annualTeam.filter(member => member.count > annualMember.count).length + 1 : 0;
       const annualTied = annualMember && annualTeam.filter(member => member.count === annualMember.count).length > 1;
       els.ledgerYearRank.textContent = annualRank
         ? `（${annualTied ? '並列' : ''}第 ${annualRank} 名／${annualTeam.length} 人）` : '';
-      els.currentYearLabel.textContent = current ? `${current.year} 年問題` : '無年度資料';
-      document.dispatchEvent(new CustomEvent('engineer-profile-change', { detail: { name: displayName, workload: row, tasks } }));
+      els.currentYearLabel.textContent = current ? `${current.year} weighted loading` : '無年度資料';
+      document.dispatchEvent(new CustomEvent('engineer-profile-change', { detail: { name: displayName, workload: row, tasks, yearly, loading: loading.rows || [], specialty: faction, specialties: Object.fromEntries((loading.rows || []).map(member => [member.name, Object.entries(factions).find(([, members]) => engineerAliases(member.name).size && [...engineerAliases(member.name)].some(alias => members.has(alias)))?.[0] || '未分類'])) } }));
       const nextUrl = new URL(location.href);
       nextUrl.searchParams.set('engineer', displayName);
       window.history.replaceState({}, '', nextUrl);

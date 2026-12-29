@@ -167,6 +167,38 @@ class ReviewWorkspaceTests(unittest.TestCase):
         self.assertEqual(self.store.read("Sam Hsu")["reviews"], [])
         self.assertEqual(self.store.read("Timdaway Lai")["reviews"][0]["goals"][0].get("current"), "")
 
+    def test_carryover_and_completion_dates_preserve_delivery_evidence(self):
+        from datetime import date
+        workbook = load_workbook(self.path)
+        workbook["CFE_tasks"].cell(2, 2, date.today().year - 1)
+        workbook.save(self.path)
+        workbook.close()
+        state, task = self.task()
+        task.update(due=date.today().isoformat())
+        state = self.store.save_task("Timdaway Lai", task, state["revision"])
+        task = state["tasks"][0]
+        self.assertEqual(task["original_due"], date.today().isoformat())
+        state = self.store.save_task("Timdaway Lai", {**task, "status": "done", "due": "2099-01-01"}, state["revision"])
+        annual = state["annual_tasks"][0]
+        self.assertEqual(annual["completed_at"], date.today().isoformat())
+        self.assertEqual(annual["original_due"], date.today().isoformat())
+        self.assertEqual(state["task_metrics"]["completed"], 1)
+        self.assertEqual(state["task_metrics"]["on_time_rate"], 100)
+
+    def test_imported_completion_date_is_not_inferred_and_reviews_sort_by_date(self):
+        state, task = self.task()
+        workbook = load_workbook(self.path)
+        workbook["CFE_tasks"].cell(2, 5, "Y")
+        workbook.save(self.path)
+        workbook.close()
+        state = self.store.read("Timdaway Lai")
+        state = self.store.save_task("Timdaway Lai", {**state["tasks"][0], "kind": "task"}, state["revision"])
+        self.assertEqual(state["tasks"][0]["completed_at"], "")
+        self.assertIsNone(state["task_metrics"]["on_time_rate"])
+        for review_date in ["2026-12-29", "2026-01-05"]:
+            self.store.save_record("Timdaway Lai", "review", {"date": review_date, "discussion": "Review"})
+        self.assertEqual(self.store.read("Timdaway Lai")["reviews"][0]["date"], "2026-12-29")
+
     def test_blocker_validation_and_password_access(self):
         state, task = self.task()
         with self.assertRaisesRegex(ValueError, "blocker"):
@@ -220,6 +252,33 @@ class ReviewApiTests(ReviewWorkspaceTests):
         status, state = self.request(path)
         self.assertEqual(status, 200)
         self.assertEqual(len(state["tasks"]), 1)
+
+    def test_personal_access_is_scoped_and_hides_private_notes(self):
+        self.store.set_engineer_access("Timdaway Lai", "personal-test")
+        self.store.save_record("Timdaway Lai", "review", {"date": "2026-12-29", "discussion": "Shared discussion", "private_notes": "Manager only"})
+        headers = {"X-Review-Engineer": "Timdaway Lai"}
+        status, result = self.request("/api/engineer-review?engineer=Timdaway%20Lai", password="personal-test", extra=headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["role"], "engineer")
+        self.assertNotIn("private_notes", result["reviews"][0])
+        self.assertTrue(all("name" not in peer for peer in result["task_peers"]))
+        self.assertEqual(self.request("/api/engineer-review?engineer=Sam%20Hsu", password="personal-test", extra=headers)[0], 403)
+        self.assertEqual(self.request("/api/engineer-review/review", {"engineer": "Timdaway Lai", "record": {"date": "2026-12-29", "discussion": "Attempt"}}, password="personal-test", extra=headers)[0], 403)
+        self.assertEqual(self.request("/api/engineer-review/access", {"engineer": "Timdaway Lai", "record": {"password": "changed"}}, password="personal-test", extra=headers)[0], 403)
+
+    def test_engineer_can_contribute_and_cannot_change_manager_action(self):
+        self.store.set_engineer_access("Timdaway Lai", "personal-test")
+        state = self.store.save_record("Timdaway Lai", "action", {"title": "Provide equipment", "owner": "manager", "status": "open", "due": "2027-01-04"})
+        action = state["actions"][0]
+        headers = {"X-Review-Engineer": "Timdaway Lai"}
+        self.assertEqual(self.request("/api/engineer-review/action", {"engineer": "Timdaway Lai", "record": {**action, "owner": "engineer", "status": "done"}}, password="personal-test", extra=headers)[0], 403)
+        status, result = self.request("/api/engineer-review/impact", {"engineer": "Timdaway Lai", "record": {"date": "2026-12-29", "title": "Debug tool", "impact": "Saved investigation time"}}, password="personal-test", extra=headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["impacts"][0]["actor"], "timdaway lai")
+        status, result = self.request("/api/engineer-review/preparation", {"engineer": "Timdaway Lai", "record": {"date": "2026-12-29", "accomplishments": "Engineer notes", "private_notes": "Disallowed"}}, password="personal-test", extra=headers)
+        self.assertEqual(status, 200)
+        self.assertNotIn("private_notes", result["preparations"][0])
+        self.assertEqual(result["reviews"], [])
 
     def test_api_save_writes_source_and_rejects_stale_version(self):
         state, task = self.task()

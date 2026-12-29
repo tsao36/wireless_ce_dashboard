@@ -1,0 +1,88 @@
+// Run with CFE_PLAYWRIGHT_MODULE pointing to an installed Playwright package.
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const path = require('node:path');
+const os = require('node:os');
+const { chromium } = require(process.env.CFE_PLAYWRIGHT_MODULE || 'playwright');
+
+(async () => {
+  const fixture = spawn(path.resolve('.venv/Scripts/python.exe'), ['tests/engineer_review_browser_fixture.py'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NO_PROXY: '127.0.0.1,localhost' } });
+  let browser;
+  const stderr = [];
+  fixture.stderr.on('data', data => stderr.push(String(data)));
+  try {
+    const port = await new Promise((resolve, reject) => {
+      let output = '';
+      fixture.stdout.on('data', data => { output += data; const match = output.match(/\{"port": (\d+)\}/); if (match) resolve(Number(match[1])); });
+      fixture.on('exit', code => reject(new Error(`Fixture exited ${code}: ${stderr.join('')}`)));
+      setTimeout(() => reject(new Error('Fixture startup timed out')), 20000).unref();
+    });
+    browser = await chromium.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
+    const errors = [];
+    page.on('pageerror', error => errors.push(String(error)));
+    await page.goto(`http://127.0.0.1:${port}/team_member_profile.html?engineer=Timdaway%20Lai`);
+    await page.waitForFunction(() => document.getElementById('year-current').textContent === '120.0');
+    await page.locator('#review-unlock').click();
+    await page.locator('#review-access-password').fill('123');
+    await page.locator('#access-submit').click();
+    await page.waitForFunction(() => document.getElementById('review-access-state').textContent === 'Manager view');
+    assert.match(await page.locator('#performance-comparison').innerText(), /Annual weighted issue handling/);
+    await page.locator('#meeting-view-tab').click();
+    assert.match(await page.locator('.meeting-agenda').innerText(), /25–30 min/);
+    await page.locator('[name=discussion]').fill('Shared discussion');
+    await page.locator('[name=private_notes]').fill('Private calibration');
+    await page.locator('#review-save').click();
+    await page.waitForFunction(() => document.getElementById('review-message').textContent.startsWith('Saved'));
+    await page.locator('#tasks-view-tab').click();
+    await page.locator('.task-open').first().click();
+    await page.locator('#task-form [name=due]').fill('2099-01-01');
+    await page.locator('#task-form [name=status]').selectOption('done');
+    await page.locator('#task-save').click();
+    await page.waitForFunction(() => !document.getElementById('task-dialog').open);
+    await page.locator('#meeting-view-tab').click();
+    assert.match(await page.locator('#meeting-changes').innerText(), /Tasks completed · 1/);
+    await page.locator('#action-form [name=title]').fill('Provide equipment');
+    await page.locator('#action-owner').selectOption('manager');
+    await page.locator('#action-form [name=due]').fill('2099-01-01');
+    await page.locator('#action-form button').click();
+    await page.waitForFunction(() => document.getElementById('action-list').textContent.includes('Provide equipment'));
+    await page.locator('#engineer-access').click();
+    await page.locator('#engineer-access-form [name=password]').fill('personal-test');
+    await page.locator('#engineer-access-form button').click();
+    await page.waitForFunction(() => !document.getElementById('engineer-access-dialog').open);
+    await page.locator('#annual-view-tab').click();
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('#annual-export').click();
+    const download = await downloadPromise;
+    assert.match(download.suggestedFilename(), /review.txt$/);
+    await page.locator('#review-lock').click();
+    await page.locator('#review-unlock').click();
+    await page.locator('#access-role').selectOption('engineer');
+    await page.locator('#review-access-password').fill('personal-test');
+    await page.locator('#access-submit').click();
+    await page.waitForFunction(() => document.getElementById('review-access-state').textContent === 'Personal engineer view');
+    assert.ok(!(await page.content()).includes('Private calibration'));
+    assert.equal(await page.locator('#engineer-access').isVisible(), false);
+    await page.locator('#meeting-view-tab').click();
+    assert.equal(await page.locator('[data-action]').isDisabled(), true);
+    await page.locator('#one-on-one-form [name=accomplishments]').fill('Engineer preparation');
+    await page.locator('#review-save').click();
+    await page.waitForFunction(() => document.getElementById('meeting-preparation').textContent.includes('Engineer preparation'));
+    await page.locator('#performance-view-tab').click();
+    await page.locator('#impact-form [name=title]').fill('Debug tool');
+    await page.locator('#impact-form [name=impact]').fill('Saved two hours');
+    await page.locator('#impact-form button').click();
+    await page.waitForFunction(() => document.getElementById('impact-list').textContent.includes('Saved two hours'));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: path.join(os.tmpdir(), 'cfe-engineer-review-mobile.png'), fullPage: true });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2), 'Mobile page overflows');
+    await page.locator('#engineer-select').selectOption({ label: 'Sam Hsu' });
+    await page.waitForFunction(() => document.getElementById('review-access-state').textContent === 'Read-only overview');
+    assert.deepEqual(errors, []);
+    process.stdout.write('Browser flow passed: manager, task completion, meeting changes, personal access, privacy, preparation, contributions, export and mobile layout.\n');
+  } finally {
+    if (browser) await browser.close();
+    fixture.kill();
+  }
+})().catch(error => { process.stderr.write(String(error.stack || error) + '\n'); process.exitCode = 1; });

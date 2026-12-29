@@ -1,29 +1,43 @@
 # Engineer Review Workspace
 
-The Engineer Status page supports Excel-backed task/project tracking, milestones,
-yearly goals, biweekly reviews, issue drill-down, and update history. Issue counts
-and rankings are workload context, not performance ratings. The illustrative
-name-generated radar and morale claim have been removed.
+Engineer Status supports a performance overview, weighted issue handling,
+peer benchmarks, Excel-backed tasks and projects, milestones, yearly goals,
+contributions, shared biweekly reviews, manager follow-ups and an annual summary.
+The Performance tab selects the year and specialty or whole-team comparison.
+Annual weighted handling follows the existing creation-year issue population.
+Current weighted loading is a snapshot. Review snapshots build the loading trend.
+Neither measure estimates work completed between meetings.
+
+IPS engagement time starts when all required debug data is available to the
+engineer and ends at Jira promotion. The first timestamp is currently missing,
+so the page reports this measure as unavailable and never substitutes IPS creation.
 
 ## Manager Access
 
-Use HTTPS on the client-facing IIS site. All review APIs require the manager
-password and reject cross-origin browser requests. Set `CFE_REVIEW_PASSWORD` in
+Use HTTPS on the client-facing IIS site. Review APIs require manager or personal
+engineer access and reject cross-origin browser requests. Set `CFE_REVIEW_PASSWORD` in
 the server environment or `.env` before restarting the backend. Do not commit the
 password or put it in a URL. Enter it directly into the page's **Unlock reviews**
 password field; the browser holds it in memory only, not local/session storage.
 
-If the environment variable is absent, the first authentication attempt generates
-`.engineer_reviews/access-password` on the server. An administrator can open that
-file locally and distribute the password securely to authorized reviewers.
+The requested initial manager password is `123`. The local `.env` sets this value.
+If the environment variable is absent, the first authentication attempt creates
+`.engineer_reviews/access-password` with `123` only if that file does not exist.
+An existing password file is preserved.
 Passwords are never returned through an API. **Lock reviews** clears the password,
 forms, and loaded private records from the page. Rotate access by replacing the
 configured password or deleting the generated password file while the backend is stopped.
 
-This is a shared review-manager credential, not individual SSO or per-engineer
-authorization. Audit records identify the role as `review-manager`. Only give
-the password to people authorized to review the entire team. For individual actor
-attribution, integrate organizational SSO before wider deployment.
+Manager access uses a shared credential. Managers can select **Set engineer access**
+to provision a personal password for the selected engineer. Personal passwords
+are stored as salted PBKDF2 hashes. Select **Selected engineer** in the unlock
+dialog to use personal access. This allows updates to their own tasks, goals,
+contributions and engineer follow-ups, and reading their shared review history.
+They cannot save final reviews, change manager actions, provision access or read
+private manager observations. Switching to another engineer clears personal access.
+Engineers can save a preparation with their self-assessment, accomplishments,
+blockers and development needs. The manager sees that preparation during the meeting.
+This implementation uses personal passwords rather than organizational SSO.
 
 Restrict the `.engineer_reviews` directory with Windows ACLs to the dashboard
 service account and approved administrators. It contains private notes, a SQLite
@@ -56,6 +70,13 @@ On task saves, the app writes the source title, owner, year, priority, and
 
 - `CE Task ID`, `CE Status`, `CE Type`, `CE Due Date`, `CE Updated At`
 - `CE Next Action`, `CE Blocker`, `CE Milestones`, `CE Goal ID`, `CE Evidence`
+- `CE Completed At`, `CE Original Due`, `CE Scope`
+
+Completion dates are recorded on transitions to Done. Existing completed tasks
+without a completion date retain unknown dates. Reopening clears the completion
+date. The original due date is retained when the current due date changes.
+On-time delivery reports only tasks with both dates and displays sample coverage.
+Unfinished work from earlier years remains available after January rollover.
 
 Milestones are JSON stored in a cell. Progress is completed milestones / total
 milestones, not a guessed percentage. Blocked tasks require a blocker description.
@@ -90,6 +111,15 @@ tasks, goals, and workload. Saved reviews are immutable; create a follow-up revi
 to correct or add context. Previous commitments show their current Excel status.
 Issue Loading compares the current issue count to the latest saved review and
 provides drill-down from the existing loading data.
+
+The 1:1 tab includes the 30-minute agenda, task and milestone changes since the
+latest dated review, previous commitments and follow-ups with owners and due dates.
+The manager saves shared check-in, self-assessment and development notes alongside
+private observations. Contributions record date, category, impact and evidence.
+The Year Review tab assembles the selected year's metrics, goals, contributions
+and quarterly meeting evidence and downloads them as text. No overall rating is
+generated automatically. Task benchmarks include workbook owners with task data.
+Personal views hide benchmark names and use the workbook team for task comparison.
 
 Private review and goal records are stored in
 `.engineer_reviews/reviews.sqlite3`, not in the shared workbook. Back up this

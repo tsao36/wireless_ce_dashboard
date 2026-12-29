@@ -75,6 +75,17 @@
 .review-milestone { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; }
 .review-milestone input[type=text] { flex: 1; }
 .review-snapshot { max-height: 300px; overflow: auto; }
+.performance-cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(150px,1fr)); gap: 12px; margin: 20px 0; }
+.performance-card { border: 1px solid #8e6e42; padding: 16px; border-radius: 4px; }
+.performance-card strong { display: block; margin: 8px 0; font-size: 24px; color: #f0ce76; }
+.meeting-agenda { padding: 12px; border: 1px solid #8e6e42; margin-bottom: 20px; overflow-x: auto; }
+.review-workspace fieldset { border: 1px solid #8e6e42; padding: 16px; margin: 16px 0; }
+.review-workspace fieldset button { margin-top: 12px; }
+.review-workspace h3 { color: #f0ce76; margin-top: 24px; }
+.review-workspace .overdue { color: #ffb6a6; }
+.review-trend-row { display: grid; grid-template-columns: 100px minmax(0,1fr) 70px; align-items: center; gap: 12px; margin: 12px 0; }
+.review-trend-row progress { width: 100%; accent-color: #b9d990; }
+#annual-summary p { white-space: pre-wrap; line-height: 1.6; overflow-wrap: anywhere; }
 @media(max-width: 760px) {
   .war-record { grid-template-columns: 128px minmax(0,1fr); }
   .portrait-column { margin: 20px 0 0 16px; }

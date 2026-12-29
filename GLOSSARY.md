@@ -4,6 +4,20 @@ This context tracks customer issues, their promotion into Jira, and turnaround a
 
 ## Language
 
+**Engineer Issue Handling**:
+The engineer's weighted loading for issue work, viewed for the current workload and calendar-year issue population. Peer comparisons use the same weighting rules and period.
+_Avoid_: Issues resolved (as a separate performance dimension), raw issue volume (as the primary performance measure)
+
+**IPS Engagement Time**:
+Elapsed time from when all required debug logs and data are available for an engineer to engage to when the IPS case is promoted to Jira. Cases missing either timestamp have no measured engagement time.
+_Avoid_: IPS creation-to-promotion time (when measuring engineer engagement)
+
+**1-on-1 Commitment**:
+An agreed action with an owner, due date, and completion state, reviewed at the next meeting.
+
+**Performance Evidence**:
+A dated accomplishment or contribution with supporting evidence and its impact on customers, delivery, quality, or the team.
+
 **Promoted & Closed Customer Bug**:
 A customer-found issue with a positive IPS case number, an IPS promotion status of Promoted or Done, and a computed closed status.
 _Avoid_: Promoted bug, closed bug (when used without the full population criteria)

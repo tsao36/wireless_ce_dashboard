@@ -4038,7 +4038,7 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
         if parsed.path in {"/api/loading-feedback/context", "/api/loading-feedback/respond"}:
             self._loading_feedback_request(parsed.path.endswith("/respond"))
             return
-        if parsed.path in {"/api/engineer-review/task", "/api/engineer-review/goal", "/api/engineer-review/review"}:
+        if parsed.path in {"/api/engineer-review/task", "/api/engineer-review/goal", "/api/engineer-review/review", "/api/engineer-review/action", "/api/engineer-review/impact", "/api/engineer-review/access", "/api/engineer-review/preparation"}:
             self._engineer_review_request(parsed.path.rsplit("/", 1)[-1])
             return
         if parsed.path == "/api/field-issue-offload":
@@ -4109,7 +4109,10 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
         try:
             store = _review_workspace()
             authorization = self.headers.get("Authorization", "")
-            if not authorization.startswith("Bearer ") or not store.authorized(authorization[7:]):
+            personal_engineer = self.headers.get("X-Review-Engineer", "")
+            manager = not personal_engineer and authorization.startswith("Bearer ") and store.authorized(authorization[7:])
+            personal = bool(personal_engineer) and authorization.startswith("Bearer ") and store.engineer_authorized(personal_engineer, authorization[7:])
+            if not manager and not personal:
                 self._send_json({"message": "Manager access required. Unlock the review workspace."}, HTTPStatus.UNAUTHORIZED)
                 return
             origin = self.headers.get("Origin")
@@ -4119,7 +4122,10 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
                 return
             if not operation:
                 engineer = parse_qs(urlparse(self.path).query).get("engineer", [""])[0]
-                self._send_json(store.read(engineer))
+                if personal and name_key(engineer) != name_key(personal_engineer):
+                    self._send_json({"message": "Your access is limited to your own review."}, HTTPStatus.FORBIDDEN)
+                    return
+                self._send_json(self._review_visibility(store.read(engineer), manager))
                 return
             if self.headers.get_content_type() != "application/json":
                 raise ValueError("Send review updates as JSON.")
@@ -4130,8 +4136,20 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
             if not isinstance(payload, dict) or not isinstance(payload.get("engineer"), str) or not isinstance(payload.get("record"), dict):
                 raise ValueError("Engineer and record are required.")
             engineer, record = payload["engineer"], payload["record"]
+            if personal and (name_key(engineer) != name_key(personal_engineer) or operation in {"review", "access"}):
+                self._send_json({"message": "Manager access is required for this operation."}, HTTPStatus.FORBIDDEN)
+                return
+            if operation == "access":
+                store.set_engineer_access(engineer, record.get("password", ""))
+                self._send_json(self._review_visibility(store.read(engineer), manager))
+                return
+            if personal and operation == "action":
+                existing = next((item for item in store.read(engineer)["actions"] if item["id"] == record.get("id")), None)
+                if record.get("owner") != "engineer" or (existing and existing["owner"] != "engineer"):
+                    self._send_json({"message": "Only the manager can update manager actions."}, HTTPStatus.FORBIDDEN)
+                    return
             if operation == "task":
-                result = store.save_task(engineer, record, payload.get("revision", ""))
+                result = store.save_task(engineer, record, payload.get("revision", ""), actor="review-manager" if manager else name_key(engineer))
                 with ACTIVITY_LOCK:
                     ACTIVITY_CACHE.update(key=None, payload=None, checked_at=0.0)
             else:
@@ -4142,10 +4160,10 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
                     active_ips = member.get("active_uips", max(0, int(member.get("uips", 0)) - int(member.get("stale_ips", 0)) - int(member.get("close_pending", 0))))
                     active_hsd = member.get("active_hsd", max(0, int(member.get("uhsd", 0)) - int(member.get("stale_hsd", 0))))
                     workload = {"issue_count": int(active_ips) + int(active_hsd) + int(member.get("jira", 0)),
-                                "weighted": float(member.get("weighted_loading_value", 0)),
+                                "weighted": float(member["weighted_loading_value"]) if member.get("weighted_loading_value") is not None else None,
                                 "issues": [issue for issue in member.get("issue_details", []) if not issue.get("is_stale") and not issue.get("excluded_no_reply")]}
-                result = store.save_record(engineer, operation, record, workload)
-            self._send_json(result)
+                result = store.save_record(engineer, operation, record, workload, actor="review-manager" if manager else name_key(engineer))
+            self._send_json(self._review_visibility(result, manager))
         except ConflictError as exc:
             self._send_json({"message": str(exc), "conflict": True}, HTTPStatus.CONFLICT)
         except (ValueError, UnicodeDecodeError, TypeError) as exc:
@@ -4157,6 +4175,15 @@ class LoadingDashboardHandler(SimpleHTTPRequestHandler):
         except Exception as exc:
             print(f"[dashboard] Engineer review failed ({type(exc).__name__}).")
             self._send_json({"message": "Review operation failed. Reload to verify current state before retrying."}, HTTPStatus.INTERNAL_SERVER_ERROR)
+
+    @staticmethod
+    def _review_visibility(result, manager):
+        result["role"] = "manager" if manager else "engineer"
+        if not manager:
+            for review in result.get("reviews", []):
+                review.pop("private_notes", None)
+            result["task_peers"] = [{key: value for key, value in peer.items() if key != "name"} for peer in result.get("task_peers", [])]
+        return result
 
     def _save_prize_like(self) -> None:
         length = int(self.headers.get("Content-Length") or 0)
