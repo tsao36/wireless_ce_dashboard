@@ -471,11 +471,8 @@
         <p id="review-message" class="review-message" role="status" aria-live="polite"></p>
         <nav class="review-tabs" role="tablist" aria-label="Review views">
           <button type="button" id="performance-view-tab" role="tab" aria-selected="true" aria-controls="review-performance" data-review-tab="review-performance">Performance</button>
-          <button type="button" id="tasks-view-tab" role="tab" aria-selected="false" aria-controls="review-tasks" data-review-tab="review-tasks">Tasks &amp; Projects</button>
-          <button type="button" id="goals-view-tab" role="tab" aria-selected="false" aria-controls="review-goals" data-review-tab="review-goals">Yearly Goals</button>
+          <button type="button" id="tasks-view-tab" role="tab" aria-selected="false" aria-controls="review-tasks" data-review-tab="review-tasks">Tasks &amp; Goals</button>
           <button type="button" id="meeting-view-tab" role="tab" aria-selected="false" aria-controls="review-meeting" data-review-tab="review-meeting">1:1 Review</button>
-          <button type="button" id="issues-view-tab" role="tab" aria-selected="false" aria-controls="review-issue-panel" data-review-tab="review-issue-panel">Issue Loading</button>
-          <button type="button" id="history-view-tab" role="tab" aria-selected="false" aria-controls="review-history" data-review-tab="review-history">History</button>
           <button type="button" id="annual-view-tab" role="tab" aria-selected="false" aria-controls="review-annual" data-review-tab="review-annual">Year Review</button>
         </nav>
         <section id="review-performance" data-review-panel role="tabpanel" aria-labelledby="performance-view-tab">
@@ -486,7 +483,9 @@
           <div id="performance-peer-details" class="review-table-wrap"></div>
           <p id="performance-coverage" class="review-muted"></p>
           <h3>Weighted loading at each 1:1</h3><div id="performance-trend"></div>
-          <h3>IPS engagement time</h3><p>Unavailable. Timing starts when all required debug logs and data are ready for the engineer, and ends at Jira promotion. The debug-data-ready timestamp is not currently recorded.</p>
+          <h3>Current issue loading</h3>
+          <p id="review-loading-change"></p>
+          <div class="review-issue-list" id="review-issues"></div>
           <h3>Quality context</h3><div id="performance-quality"></div>
           <h3>Contributions and impact</h3><div id="impact-list"></div>
           <form id="impact-form"><fieldset id="impact-fields" disabled><div class="review-form-grid"><label>Date<input name="date" type="date" required></label><label>Category<select name="category"><option>Automation</option><option>Customer impact</option><option>Mentoring</option><option>Knowledge sharing</option><option>Quality</option></select></label><label>Contribution<input name="title" required maxlength="4000"></label><label>Impact<textarea name="impact" required maxlength="4000"></textarea></label><label class="wide">Evidence<textarea name="evidence" maxlength="4000"></textarea></label></div><button data-write type="submit">Add contribution</button></fieldset></form>
@@ -501,9 +500,7 @@
           <div class="review-table-wrap" tabindex="0" aria-label="Task table">
             <table class="review-table"><thead><tr><th>Task / Project</th><th>Status</th><th>Milestones</th><th>Due</th><th>Next Action</th></tr></thead><tbody id="task-table-body"></tbody></table>
           </div>
-        </section>
-        <section id="review-goals" data-review-panel role="tabpanel" aria-labelledby="goals-view-tab" hidden>
-          <div class="review-section-head"><h2>Yearly Goals</h2><button type="button" id="add-goal" data-write disabled>Add goal</button></div>
+          <div class="review-section-head" style="margin-top:24px"><h2>Yearly Goals</h2><button type="button" id="add-goal" data-write disabled>Add goal</button></div>
           <div id="goal-list"></div>
         </section>
         <section id="review-meeting" data-review-panel role="tabpanel" aria-labelledby="meeting-view-tab" hidden>
@@ -540,15 +537,8 @@
               <div class="review-actions" style="margin-top:16px"><button type="submit" id="review-save" data-write disabled>Save review snapshot</button></div>
             </fieldset>
           </form>
-        </section>
-        <section id="review-issue-panel" data-review-panel role="tabpanel" aria-labelledby="issues-view-tab" hidden>
-          <div class="review-section-head"><h2>Issue Loading</h2></div>
-          <p id="review-loading-change"></p>
-          <div class="review-issue-list" id="review-issues"></div>
-        </section>
-        <section id="review-history" data-review-panel role="tabpanel" aria-labelledby="history-view-tab" hidden>
-          <div class="review-section-head"><h2>1:1 Review History</h2></div><div id="review-history-list"></div>
-          <div class="review-section-head" style="margin-top:24px"><h2>Excel Task Updates</h2></div><div id="task-audit-list"></div>
+          <div class="review-section-head" style="margin-top:24px"><h2>Past 1:1 reviews</h2></div><div id="review-history-list"></div>
+          <details class="review-history" style="margin-top:16px"><summary>Excel task update log</summary><div id="task-audit-list"></div></details>
         </section>
         <section id="review-annual" data-review-panel role="tabpanel" aria-labelledby="annual-view-tab" hidden><div class="review-section-head"><h2>Annual performance review</h2><button id="annual-export" type="button">Download summary</button></div><p class="review-muted">Uses the year selected in Performance. Review evidence and assignment context before making an assessment.</p><div id="annual-summary"></div></section>
       </section>
@@ -593,7 +583,7 @@
   </dialog>
   <script src="engineer_headshots.js?v=2k-1"></script>
   <script src="engineer_performance.js?v=1"></script>
-  <script src="engineer_review.js?v=2"></script>
+  <script src="engineer_review.js?v=3"></script>
   <script>
     const API_BASE = window.location.protocol === 'file:' ? 'http://127.0.0.1:8010' : '';
     const namesToRoles = new Map([

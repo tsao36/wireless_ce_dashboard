@@ -2398,7 +2398,7 @@
             document.querySelector('#engineer-status-view').hidden = !engineerStatus;
             if (engineerStatus) {
               const frame = document.querySelector('#engineer-status-frame');
-              if (frame.src === 'about:blank' || frame.src.endsWith('/about:blank')) frame.src = 'team_member_profile.html?v=5';
+              if (frame.src === 'about:blank' || frame.src.endsWith('/about:blank')) frame.src = 'team_member_profile.html?v=6';
             }
             if (activity && !currentActivity.sheets.length) loadActivity();
             if (overview) loadIssueOverview();

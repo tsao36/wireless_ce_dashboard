@@ -165,9 +165,8 @@
       ['Tasks completed', own.completed, taskPeers.map(item => item.completed), ''],
       ['Projects delivered', own.projects, taskPeers.map(item => item.projects), ''],
       ['Task completion', own.completion_rate, taskPeers.map(item => item.completion_rate), '%'],
-      ['On-time delivery', own.on_time_rate, taskPeers.map(item => item.on_time_rate), '%'],
     ];
-    byId('performance-cards').innerHTML = [['Annual weighted handling', member?.weighted_loading, ''], ['Tasks completed', own.completed, ''], ['On-time delivery', own.on_time_rate, '%'], ['Open / blocked / overdue', `${own.open} / ${own.blocked} / ${own.overdue}`, '']].map(([label, value, suffix]) => `<article class="performance-card">${escape(label)}<strong>${typeof value === 'string' ? escape(value) : format(value, suffix)}</strong></article>`).join('');
+    byId('performance-cards').innerHTML = [['Annual weighted handling', member?.weighted_loading, ''], ['Tasks completed', own.completed, ''], ['Projects delivered', own.projects, ''], ['Open / blocked / overdue', `${own.open} / ${own.blocked} / ${own.overdue}`, '']].map(([label, value, suffix]) => `<article class="performance-card">${escape(label)}<strong>${typeof value === 'string' ? escape(value) : format(value, suffix)}</strong></article>`).join('');
     const previous = state?.reviews[0];
     const latestCommitments = (previous?.commitment_ids || []).map(id => tasks().find(task => task.id === id)).filter(Boolean);
     byId('performance-cards').insertAdjacentHTML('beforeend', `<article class="performance-card">Previous meeting commitments<strong>${latestCommitments.filter(task => task.status === 'done').length} / ${previous?.commitment_ids?.length || 0}</strong><span class="review-muted">Completed · missing or reassigned tasks need follow-up</span></article>`);
@@ -203,7 +202,7 @@
     const actions = state?.actions || [];
     const parts = [
       `${engineer} — ${year} performance review`,
-      `Annual weighted issue handling: ${format(member?.weighted_loading)}\nTasks completed: ${own.completed}\nProjects delivered: ${own.projects}\nOn-time delivery: ${format(own.on_time_rate, '%')} (${own.on_time_sample} dated completions)\nGoals achieved: ${goals.filter(item => item.status === 'achieved').length} / ${goals.length}\n1:1 reviews: ${reviews.length}\nIPS engagement time: Unavailable until debug-data-ready and Jira promotion timestamps are recorded.`,
+      `Annual weighted issue handling: ${format(member?.weighted_loading)}\nTasks completed: ${own.completed}\nProjects delivered: ${own.projects}\nGoals achieved: ${goals.filter(item => item.status === 'achieved').length} / ${goals.length}\n1:1 reviews: ${reviews.length}\nIPS engagement time: Unavailable until debug-data-ready and Jira promotion timestamps are recorded.`,
       `Goals\n${goals.map(item => `${item.title}: ${item.current || '—'} / ${item.target} — ${item.status}`).join('\n') || 'No goals recorded.'}`,
       `Contributions and impact\n${impacts.map(item => `${item.date} — ${item.title}\n${item.impact}\n${item.evidence}`).join('\n\n') || 'No contributions recorded.'}`,
       `Follow-ups\n${actions.filter(item => [item.completed_at, item.due, item.updated_at].some(value => String(value || '').startsWith(String(year)))).map(item => `${item.owner} — ${item.title} — ${item.status}\nDue ${item.due || '—'} · Completed ${item.completed_at || '—'}\n${item.evidence}`).join('\n\n') || 'No follow-ups recorded for this year.'}`,
