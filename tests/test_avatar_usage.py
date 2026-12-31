@@ -82,6 +82,26 @@ class AvatarUsageTests(unittest.TestCase):
         self.assertEqual(month["adoption_rate"], 66.7)
         self.assertEqual(len(payload["trend"]), 12)
 
+    def test_duplicate_owner_prefers_v2_and_closed_case_is_excluded(self):
+        payload = _build_avatar_usage_payload(
+            issue_rows=[
+                {"engineer": "Nicky Chen", "case_number": "1042634", "issue_day": date(2026, 12, 17), "source_priority": 1},
+                {"engineer": "Charles Chu", "case_number": "1042634", "issue_day": date(2026, 12, 17), "source_priority": 0},
+                {"engineer": "Charles Chu", "case_number": "1042635", "issue_day": date(2026, 12, 17), "is_active": False, "source_priority": 0},
+            ],
+            use_rows=[],
+            feedback_rows=[],
+            as_of=date(2026, 12, 31),
+        )
+
+        month = payload["periods"]["month"]
+        owners = {
+            issue["ips_case_number"]: row["engineer"]
+            for row in month["engineers"]
+            for issue in row["issues"]
+        }
+        self.assertEqual(owners, {"1042634": "Charles Chu"})
+
     def test_non_use_reasons_persist_by_month_and_attach_to_payload(self):
         with tempfile.TemporaryDirectory() as tmp:
             store_dir = Path(tmp)

@@ -1458,6 +1458,9 @@ def _build_avatar_usage_payload(
         title = str(row.get("title") or "").strip()
         url = str(row.get("url") or "").strip()
         existing_issue = issues_by_case.get(case_number)
+        if row.get("is_active") is False:
+            continue
+        source_priority = int(row.get("source_priority") or 0)
         if existing_issue is None:
             issues_by_case[case_number] = {
                 "engineer": engineer,
@@ -1465,8 +1468,16 @@ def _build_avatar_usage_payload(
                 "issue_day": issue_day,
                 "title": title,
                 "url": url,
+                "source_priority": source_priority,
             }
         else:
+            existing_priority = int(existing_issue.get("source_priority") or 0)
+            if source_priority < existing_priority:
+                existing_issue.update({
+                    "engineer": engineer,
+                    "issue_day": issue_day,
+                    "source_priority": source_priority,
+                })
             if not existing_issue["title"] and title:
                 existing_issue["title"] = title
             if not existing_issue["url"] and url:
@@ -1751,24 +1762,39 @@ def _load_avatar_usage() -> dict:
     connection, pooled_connection = _yearly_db_connection()
     try:
         with connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT engineer, ips_case_number::text AS case_number, "
-                "COALESCE(ips_created_date, jira_created_date)::date AS issue_day, "
-                "ips_title AS title, ips_url AS url "
-                "FROM ips_jira_bugs_v2 "
-                "WHERE ips_case_number IS NOT NULL AND COALESCE(ips_created_date, jira_created_date)::date >= %s "
-                "UNION ALL "
-                "SELECT engineer, ips_case_number::text AS case_number, "
-                "COALESCE(ips_created_date, jira_created_date)::date AS issue_day, "
-                "ips_title AS title, ips_url AS url "
-                "FROM ips_jira_bugs "
-                "WHERE ips_case_number IS NOT NULL AND COALESCE(ips_created_date, jira_created_date)::date >= %s",
-                (query_start, query_start),
+            issue_rows = []
+            seen_cases = set()
+            active_where = (
+                "COALESCE(UPPER(TRIM(ips_status::text)), '') <> 'CLOSED' "
+                "AND COALESCE(UPPER(TRIM(ips_sub_status::text)), '') NOT IN "
+                "('CLOSED', 'CLOSE-PENDING', 'CLOSE PENDING', 'CLOSE_PENDING', "
+                "'PENDING-CLOSED', 'PENDING CLOSED', 'PENDING_CLOSED')"
             )
-            issue_rows = [
-                {"engineer": engineer, "case_number": case_number, "issue_day": issue_day, "title": title, "url": url}
-                for engineer, case_number, issue_day, title, url in cursor.fetchall()
-            ]
+            for source_priority, table in enumerate(("ips_jira_bugs_v2", "ips_jira_bugs")):
+                cursor.execute(
+                    "SELECT engineer, ips_case_number::text AS case_number, "
+                    "COALESCE(ips_created_date, jira_created_date)::date AS issue_day, "
+                    "ips_title AS title, ips_url AS url "
+                    f"FROM {table} "
+                    "WHERE ips_case_number IS NOT NULL "
+                    "AND COALESCE(ips_created_date, jira_created_date)::date >= %s "
+                    f"AND {active_where}",
+                    (query_start,),
+                )
+                for engineer, case_number, issue_day, title, url in cursor.fetchall():
+                    normalized_case = _normalize_avatar_case_number(case_number)
+                    if not normalized_case or normalized_case in seen_cases:
+                        continue
+                    seen_cases.add(normalized_case)
+                    issue_rows.append({
+                        "engineer": engineer,
+                        "case_number": normalized_case,
+                        "issue_day": issue_day,
+                        "title": title,
+                        "url": url,
+                        "is_active": True,
+                        "source_priority": source_priority,
+                    })
             cursor.execute(
                 "SELECT day, user_name, case_nbr, use_kind, technology, uses, analyses, chats "
                 "FROM avatar_gold_use WHERE day >= %s",
